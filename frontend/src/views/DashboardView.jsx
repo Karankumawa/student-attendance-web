@@ -286,28 +286,34 @@ export const DashboardView = ({
             setStudentAction?.('add');
             setActiveView('students');
           }}
-          className="flex items-center gap-3 p-3.5 rounded-2xl bg-white hover:bg-blue-50/70 border border-slate-200/80 hover:border-blue-200 transition-all shadow-xs group cursor-pointer text-left"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-700 hover:from-indigo-500 hover:via-indigo-600 hover:to-violet-600 border border-indigo-400/30 text-white transition-all duration-200 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 hover:-translate-y-0.5 active:scale-98 group cursor-pointer text-left"
         >
-          <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors shrink-0">
-            <UserPlus className="w-4 h-4" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-xl bg-white/15 text-white group-hover:bg-white group-hover:text-indigo-700 transition-colors shrink-0 shadow-inner">
+              <UserPlus className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-white truncate">Register Student</div>
+              <div className="text-[10px] text-indigo-100/90 font-medium truncate">Enroll &amp; issue portal ID</div>
+            </div>
           </div>
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-800 group-hover:text-blue-600 transition-colors truncate">Register Student</div>
-            <div className="text-[10px] text-slate-500 font-medium truncate">Enroll & issue portal ID</div>
-          </div>
+          <ArrowRight className="w-3.5 h-3.5 text-indigo-200 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
         </button>
 
         <button
           onClick={() => setActiveView('students')}
-          className="flex items-center gap-3 p-3.5 rounded-2xl bg-white hover:bg-sky-50/70 border border-slate-200/80 hover:border-sky-200 transition-all shadow-xs group cursor-pointer text-left"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 via-sky-950 to-indigo-950 hover:from-slate-800 hover:via-sky-900 hover:to-indigo-900 border border-sky-700/40 text-white transition-all duration-200 shadow-md hover:shadow-lg hover:-translate-y-0.5 active:scale-98 group cursor-pointer text-left"
         >
-          <div className="p-2.5 rounded-xl bg-sky-50 text-sky-600 group-hover:bg-sky-600 group-hover:text-white transition-colors shrink-0">
-            <Users className="w-4 h-4" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-400/20 group-hover:bg-sky-400 group-hover:text-slate-950 transition-colors shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-white truncate">Student Roster</div>
+              <div className="text-[10px] text-sky-200/80 font-medium truncate">Profiles &amp; ID cards</div>
+            </div>
           </div>
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-800 group-hover:text-sky-700 transition-colors truncate">Student Roster</div>
-            <div className="text-[10px] text-slate-500 font-medium truncate">Profiles & ID cards</div>
-          </div>
+          <ArrowRight className="w-3.5 h-3.5 text-sky-300/80 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
         </button>
 
         <button

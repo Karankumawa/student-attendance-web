@@ -19,6 +19,15 @@ import {
   BadgeCheck,
   QrCode,
   HeartPulse,
+  EyeOff,
+  Copy,
+  Check,
+  RefreshCw,
+  Sparkles,
+  ChevronRight,
+  ChevronLeft,
+  KeyRound,
+  Mail,
 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import ConfirmModal from '../components/ConfirmModal';
@@ -155,6 +164,25 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Interactive Enrollment Stepper & Live Preview States
+  const [enrollStep, setEnrollStep] = useState(1); // 1 | 2 | 3
+  const [showAllSections, setShowAllSections] = useState(false);
+  const [showFormPassword, setShowFormPassword] = useState(true);
+  const [showMobilePreview, setShowMobilePreview] = useState(false);
+  const [copiedField, setCopiedField] = useState(null);
+
+  const handleCopyText = (label, text) => {
+    if (!text) return;
+    try {
+      navigator.clipboard.writeText(text);
+      setCopiedField(label);
+      showToast?.({ message: `${label} copied to clipboard`, type: 'info' });
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      // Ignore if clipboard API is unavailable
+    }
+  };
+
   // Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState(null);
 
@@ -214,6 +242,9 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
       address: '',
     });
     setFormError('');
+    setEnrollStep(1);
+    setShowAllSections(false);
+    setShowMobilePreview(false);
     setIsModalOpen(true);
   }, [selectedSemester]);
 
@@ -246,6 +277,9 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
       address: student.address || '',
     });
     setFormError('');
+    setEnrollStep(1);
+    setShowAllSections(false);
+    setShowMobilePreview(false);
     setIsModalOpen(true);
   };
 
@@ -288,16 +322,22 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
     setFormError('');
 
     if (!formData.firstName.trim() || !formData.rollNumber.trim()) {
+      setEnrollStep(1);
+      setShowMobilePreview(false);
       setFormError('First Name and Roll Number are required fields.');
       return;
     }
 
     if (!formData.dob) {
+      setEnrollStep(1);
+      setShowMobilePreview(false);
       setFormError('Date of Birth is required.');
       return;
     }
 
     if (!formData.email.trim()) {
+      setEnrollStep(3);
+      setShowMobilePreview(false);
       setFormError('Login Email is required.');
       return;
     }
@@ -361,33 +401,36 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in pb-12">
+    <div className="space-y-6 animate-fade-in pb-12 rounded-[2rem] bg-gradient-to-br from-slate-50 via-sky-50/50 to-indigo-50/60 p-3 sm:p-5 lg:p-6 border border-sky-100/80 shadow-xs">
       {/* Header Banner & Add Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100/80 text-xs font-bold text-indigo-700 mb-2">
+      <div className="relative overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-br from-slate-950 via-sky-950 to-indigo-950 text-white rounded-3xl border border-sky-800/40 p-6 sm:p-7 shadow-xl">
+        <div className="absolute -right-12 -top-12 w-56 h-56 bg-sky-500/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute left-1/3 -bottom-16 w-56 h-56 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="relative z-10">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/25 text-xs font-bold text-sky-300 mb-2.5 backdrop-blur-md">
             <Users className="w-3.5 h-3.5" />
-            <span>Academic Registry</span>
+            <span>Academic Registry • Profiles &amp; ID Cards</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
             Student Register
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Register students, generate unique portal registration IDs, and manage student login accounts
+          <p className="text-xs text-slate-300 mt-1 max-w-xl">
+            Register students, generate unique portal registration IDs, issue digital ID cards, and manage student login accounts
           </p>
         </div>
 
         <button
           onClick={openAddModal}
-          className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 hover:from-indigo-700 hover:to-violet-800 text-white font-bold text-xs sm:text-sm shadow-md shadow-indigo-500/20 transition-all flex items-center gap-2 cursor-pointer self-start sm:self-auto active:scale-98"
+          className="relative z-10 px-5 py-3 rounded-2xl bg-gradient-to-r from-indigo-500 via-indigo-600 to-violet-600 hover:from-indigo-400 hover:to-violet-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-950/50 border border-white/15 transition-all flex items-center justify-center gap-2 cursor-pointer self-start sm:self-auto active:scale-98"
         >
           <UserPlus className="w-4 h-4" />
-          <span>Register New Student</span>
+          <span>Enroll &amp; Issue Portal ID</span>
         </button>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white/90 backdrop-blur-md rounded-3xl border border-sky-200/60 p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           {/* Semester Filter */}
           <div className="flex items-center gap-2">
@@ -456,18 +499,18 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
         </form>
       </div>
 
-      {/* Roster Table */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-xs">
-        <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
+      {/* Roster Table & Responsive Mobile Cards */}
+      <div className="bg-white/95 backdrop-blur-md rounded-3xl border border-sky-200/60 overflow-hidden shadow-sm">
+        <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-slate-100 bg-gradient-to-r from-slate-50/90 via-sky-50/40 to-indigo-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-slate-900 text-base">
               Enrolled Student Records ({students.length})
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Verified students and their registered credentials
+              Verified students, digital ID cards, and registered credentials
             </p>
           </div>
-          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200/60">
+          <span className="self-start sm:self-auto text-xs font-semibold px-3 py-1 rounded-full bg-white text-slate-700 border border-slate-200/80 shadow-2xs">
             {selectedSemester} • {selectedDepartment}
           </span>
         </div>
@@ -492,8 +535,86 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <>
+            {/* Mobile Responsive Card List */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {students.map((student) => {
+                const initial = student.name ? student.name.charAt(0).toUpperCase() : '?';
+                return (
+                  <div
+                    key={student._id}
+                    onClick={() => setViewingStudent(student)}
+                    className="p-4 hover:bg-sky-50/50 transition-colors cursor-pointer space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-xs">
+                          {initial}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 text-sm truncate">{student.name}</div>
+                          <div className="text-xs text-slate-500 truncate">{student.email || 'No email assigned'}</div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                        Active
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono font-bold border border-indigo-100">
+                        {student.rollNumber}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                        {student.semester}
+                      </span>
+                      <span className="text-slate-500 truncate">{student.department}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => setIdCardStudent(student)}
+                        className="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Contact className="w-3.5 h-3.5" />
+                        <span>ID Card</span>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setViewingStudent(student)}
+                          className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                          title="View Profile"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(student)}
+                          className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                          title="Edit Student"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(student)}
+                          className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          title="Delete Student"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100">
                   <th className="py-3.5 px-6">Unique Reg ID / Roll #</th>
@@ -617,36 +738,49 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
       {/* Full Student Profile Details Modal */}
       {viewingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/70 backdrop-blur-md animate-fade-in overflow-y-auto">
-          <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200/90 overflow-hidden flex flex-col max-h-[92vh] my-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-md animate-fade-in overflow-y-auto"
+          onClick={() => setViewingStudent(null)}
+        >
+          <div
+            className="relative w-full max-w-2xl bg-gradient-to-b from-slate-50 via-white to-sky-50/60 rounded-3xl shadow-2xl border border-sky-200/70 overflow-hidden flex flex-col max-h-[92vh] my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Profile Header Banner */}
-            <div className="relative bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-950 text-white p-6 sm:p-7 overflow-hidden shrink-0">
+            <div className="relative bg-gradient-to-br from-slate-950 via-sky-950 to-indigo-950 text-white p-6 sm:p-7 overflow-hidden shrink-0 border-b border-sky-500/20">
               <button
                 onClick={() => setViewingStudent(null)}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer"
+                className="absolute top-4 right-4 z-20 p-2 text-slate-300 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer"
                 aria-label="Close profile modal"
               >
                 <X className="w-5 h-5" />
               </button>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 relative z-10">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-indigo-500 via-indigo-600 to-violet-600 text-white font-extrabold text-2xl sm:text-3xl flex items-center justify-center shadow-xl shadow-indigo-950/50 border border-white/20 shrink-0">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-sky-500 via-indigo-600 to-violet-600 text-white font-extrabold text-2xl sm:text-3xl flex items-center justify-center shadow-xl shadow-slate-950/60 border border-white/25 shrink-0">
                   {viewingStudent.name ? viewingStudent.name.charAt(0).toUpperCase() : '?'}
                 </div>
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span className="font-mono text-xs font-bold text-indigo-300 bg-indigo-500/20 px-2.5 py-0.5 rounded-md border border-indigo-500/30">
+                    <span className="font-mono text-xs font-bold text-sky-200 bg-sky-500/20 px-2.5 py-0.5 rounded-md border border-sky-400/30">
                       {viewingStudent.rollNumber}
                     </span>
-                    <span className="font-mono text-[11px] text-slate-300 bg-white/10 px-2 py-0.5 rounded-md">
-                      {viewingStudent.registrationId || `STU-${viewingStudent.rollNumber}`}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText('Registration ID', viewingStudent.registrationId || `STU-${viewingStudent.rollNumber}`)}
+                      className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-200 bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded-md transition-colors cursor-pointer"
+                      title="Copy Registration ID"
+                    >
+                      <span>{viewingStudent.registrationId || `STU-${viewingStudent.rollNumber}`}</span>
+                      {copiedField === 'Registration ID' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-300" />}
+                    </button>
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       <span>Active Student</span>
@@ -837,26 +971,34 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
 
       {/* Institutional Student ID Card Modal */}
       {idCardStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in overflow-y-auto">
-          <div className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-indigo-300">
-                Institutional Student ID Card
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in overflow-y-auto"
+          onClick={() => setIdCardStudent(null)}
+        >
+          <div
+            className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-teal-200/50 overflow-hidden flex flex-col my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 bg-gradient-to-r from-slate-950 via-teal-950 to-slate-950 text-white flex items-center justify-between border-b border-teal-500/20">
+              <span className="text-xs font-bold uppercase tracking-wider text-teal-300 flex items-center gap-2">
+                <Contact className="w-4 h-4" />
+                <span>Institutional Student ID Card</span>
               </span>
               <button
                 type="button"
                 onClick={() => setIdCardStudent(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+                className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Printable ID Card Container */}
-            <div className="p-6 bg-slate-900/60 flex justify-center">
+            <div className="p-6 sm:p-7 bg-gradient-to-br from-slate-950 via-teal-950/90 to-indigo-950 flex justify-center relative overflow-hidden">
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(45,212,191,0.16),transparent_55%),radial-gradient(circle_at_bottom_left,rgba(99,102,241,0.18),transparent_55%)] pointer-events-none" />
               <div
                 id="admin-student-id-card"
-                className="w-full max-w-sm rounded-3xl bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-950 border border-white/10 text-white p-6 shadow-2xl relative overflow-hidden"
+                className="w-full max-w-sm rounded-3xl bg-gradient-to-br from-slate-950 via-teal-950 to-indigo-950 border border-teal-400/25 text-white p-6 shadow-2xl relative overflow-hidden"
               >
                 {/* Institutional Top Header */}
                 <div className="flex items-center justify-between gap-3 pb-4 border-b border-white/10 relative z-10">
@@ -1020,391 +1162,635 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
         </div>
       )}
 
-      {/* Add / Edit Student Modal */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-md animate-fade-in overflow-y-auto"
-          onClick={() => setIsModalOpen(false)}
-        >
+      {/* Interactive & Responsive Enroll & Issue Portal Modal */}
+      {isModalOpen && (() => {
+        const fullNamePreview = `${formData.firstName} ${formData.lastName}`.trim() || 'New Student';
+        const regIdPreview = formData.rollNumber.trim()
+          ? `STU-${formData.rollNumber.trim().replace(/[^A-Za-z0-9]/g, '')}`
+          : 'STU-AUTO';
+        const autoPassPreview = computeDefaultPassword(formData.firstName, formData.dob) || 'FirstnameYear';
+        const effectivePassPreview = formData.password.trim() || (editingStudent ? '••••••••' : autoPassPreview);
+
+        const step1Done = Boolean(formData.firstName.trim() && formData.rollNumber.trim() && formData.dob);
+        const step2Done = Boolean(formData.phone.trim() || formData.guardianName.trim() || formData.address.trim() || formData.gender || formData.bloodGroup);
+        const step3Done = Boolean(formData.email.trim());
+
+        const completedCount = [
+          formData.firstName.trim(),
+          formData.rollNumber.trim(),
+          formData.dob,
+          formData.email.trim(),
+          formData.phone.trim() || formData.guardianName.trim(),
+        ].filter(Boolean).length;
+        const progressPct = Math.round((completedCount / 5) * 100);
+
+        const steps = [
+          { id: 1, label: 'Identity', icon: GraduationCap, done: step1Done },
+          { id: 2, label: 'Contact', icon: Phone, done: step2Done },
+          { id: 3, label: 'Portal ID', icon: KeyRound, done: step3Done },
+        ];
+
+        return (
           <div
-            className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200/90 flex flex-col max-h-[92vh] overflow-hidden my-auto"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-slate-950/80 backdrop-blur-md animate-fade-in overflow-y-auto"
+            onClick={() => setIsModalOpen(false)}
           >
-            {/* Cohesive Midnight Slate & Indigo Header */}
-            <div className="relative px-6 sm:px-8 py-5 bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-900 text-white flex items-center justify-between gap-4 shrink-0 overflow-hidden">
-              <div className="absolute -right-12 -top-12 w-44 h-44 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" />
-              <div className="absolute left-1/3 -bottom-12 w-40 h-40 bg-violet-500/15 rounded-full blur-2xl pointer-events-none" />
-
-              <div className="relative z-10 flex items-center gap-3.5 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-950/50 border border-white/20 shrink-0">
-                  <UserPlus className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-lg sm:text-xl font-extrabold tracking-tight leading-snug truncate">
-                    {editingStudent ? 'Edit Student & Credentials' : 'New Student Registration'}
-                  </h3>
-                  <p className="text-xs text-slate-300 mt-0.5 truncate">
-                    {editingStudent
-                      ? 'Modify student profile details or update portal login credentials'
-                      : 'Enroll a new student and provision instant academic portal credentials'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="relative z-10 flex items-center gap-2.5 shrink-0">
-                <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 font-mono text-[11px] font-bold text-indigo-200">
-                  {formData.rollNumber.trim()
-                    ? `STU-${formData.rollNumber.trim().replace(/[^A-Za-z0-9]/g, '')}`
-                    : 'STU-AUTO'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer"
-                  aria-label="Close registration dialog"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Live Student Identity Strip */}
-            <div className="px-6 sm:px-8 py-3.5 bg-slate-50 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-xs">
-                  {(formData.firstName || formData.name || 'S').trim().charAt(0).toUpperCase() || 'S'}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-slate-900 truncate">
-                    {`${formData.firstName} ${formData.lastName}`.trim() || 'New Student'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 font-medium truncate">
-                    {formData.department} • {formData.semester}
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-mono text-[11px] font-bold text-slate-700">
-                  {formData.rollNumber.trim() || 'ROLL-PENDING'}
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200/80 text-[11px] font-semibold text-indigo-700 truncate max-w-[200px]">
-                  {formData.email.trim() || 'student@snitn.edu'}
-                </span>
-              </div>
-            </div>
-
-            {/* Scrollable Symmetrical 2-Column Form */}
-            <form
-              id="student-registration-form"
-              onSubmit={handleFormSubmit}
-              className="flex-1 overflow-y-auto px-6 sm:px-8 py-6 space-y-6 bg-white"
+            <div
+              className="relative w-full max-w-5xl bg-white rounded-3xl shadow-2xl border border-indigo-200/50 flex flex-col max-h-[95vh] overflow-hidden my-auto"
+              onClick={(e) => e.stopPropagation()}
             >
-              {formError && (
-                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-rose-700 text-xs font-semibold">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{formError}</span>
+              {/* Header with Progress & Live Toggle */}
+              <div className="relative px-5 sm:px-7 py-4 sm:py-5 bg-gradient-to-br from-slate-950 via-indigo-950 to-sky-950 text-white shrink-0 overflow-hidden border-b border-white/10">
+                <div className="absolute -right-12 -top-12 w-48 h-48 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" />
+                <div className="absolute left-1/3 -bottom-12 w-44 h-44 bg-sky-500/15 rounded-full blur-2xl pointer-events-none" />
+
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-sky-500 text-white flex items-center justify-center shadow-lg border border-white/20 shrink-0">
+                      <UserPlus className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-base sm:text-xl font-extrabold tracking-tight truncate">
+                          {editingStudent ? 'Edit Student & Portal Access' : 'Enroll & Issue Portal ID'}
+                        </h3>
+                        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-bold text-emerald-300">
+                          <Sparkles className="w-2.5 h-2.5" />
+                          Interactive
+                        </span>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 truncate">
+                        {editingStudent
+                          ? 'Update academic profile and portal login credentials'
+                          : 'Guided enrollment with live digital ID & instant portal provisioning'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowMobilePreview((v) => !v)}
+                      className="lg:hidden px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-sky-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Contact className="w-3.5 h-3.5" />
+                      <span>{showMobilePreview ? 'Form' : 'Live Pass'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllSections((v) => !v)}
+                      className={`hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
+                        showAllSections
+                          ? 'bg-indigo-500 text-white border-indigo-400'
+                          : 'bg-white/10 hover:bg-white/20 text-slate-200 border-white/15'
+                      }`}
+                    >
+                      {showAllSections ? 'Guided Steps' : 'View All Fields'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsModalOpen(false)}
+                      className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer"
+                      aria-label="Close registration dialog"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
-              )}
 
-              {/* Section 1: Academic & Core Identity (3 balanced 2-column rows) */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-700">
-                    <GraduationCap className="w-4 h-4" />
-                    <span>Academic & Core Identity</span>
+                {/* Interactive Stepper & Completion Bar */}
+                <div className="relative z-10 mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5">
+                    {steps.map((st) => {
+                      const StepIcon = st.icon;
+                      const isActive = !showAllSections && enrollStep === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => {
+                            setShowAllSections(false);
+                            setShowMobilePreview(false);
+                            setEnrollStep(st.id);
+                          }}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                            isActive
+                              ? 'bg-white text-slate-900 shadow-md'
+                              : st.done
+                              ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 hover:bg-emerald-500/30'
+                              : 'bg-white/10 text-slate-300 border border-white/10 hover:bg-white/15'
+                          }`}
+                        >
+                          {st.done && !isActive ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <StepIcon className="w-3.5 h-3.5" />
+                          )}
+                          <span>{st.id}. {st.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Required</span>
+
+                  <div className="flex items-center gap-2.5 min-w-[140px]">
+                    <div className="flex-1 h-2 bg-white/15 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300 rounded-full"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-mono font-bold text-sky-200 shrink-0">
+                      {progressPct}%
+                    </span>
+                  </div>
                 </div>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>First Name *</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Aarav"
-                      value={formData.firstName}
-                      onChange={(e) => handleFirstNameChange(e.target.value)}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                  </div>
+              {/* Body: Responsive Form + Live Portal Pass Preview */}
+              <div className="flex-1 overflow-hidden flex flex-col lg:flex-row bg-slate-50/70">
+                {/* Left / Main Interactive Form */}
+                <form
+                  id="student-registration-form"
+                  onSubmit={handleFormSubmit}
+                  className={`flex-1 overflow-y-auto px-5 sm:px-7 py-5 sm:py-6 space-y-6 bg-white ${
+                    showMobilePreview ? 'hidden lg:block' : 'block'
+                  }`}
+                >
+                  {formError && (
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-rose-700 text-xs font-semibold">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{formError}</span>
+                    </div>
+                  )}
 
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Last Name / Surname</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Sharma"
-                      value={formData.lastName}
-                      onChange={(e) => handleLastNameChange(e.target.value)}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                  </div>
+                  {/* Step 1: Academic & Core Identity */}
+                  {(showAllSections || enrollStep === 1) && (
+                    <div className="space-y-4 animate-fade-in">
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-700">
+                          <GraduationCap className="w-4 h-4" />
+                          <span>Academic &amp; Core Identity</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-100">
+                          Required Fields
+                        </span>
+                      </div>
 
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Roll Number *</span>
-                      <span className="text-[10px] font-semibold text-slate-400 normal-case">Unique ID</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. CS2026-042"
-                      value={formData.rollNumber}
-                      onChange={(e) => handleRollNumberChange(e.target.value)}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-mono font-bold text-slate-800 uppercase focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                  </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>First Name *</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. Aarav"
+                            value={formData.firstName}
+                            onChange={(e) => handleFirstNameChange(e.target.value)}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
 
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Date of Birth *</span>
-                      <span className="text-[10px] text-indigo-600 font-semibold normal-case">
-                        {formData.dob ? formatDOB(formData.dob) : 'DD/MM/YYYY'}
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>Last Name / Surname</span>
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Sharma"
+                            value={formData.lastName}
+                            onChange={(e) => handleLastNameChange(e.target.value)}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>Roll Number *</span>
+                            <span className="text-[10px] font-mono font-semibold text-indigo-600 normal-case">
+                              {regIdPreview}
+                            </span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. CS2026-042"
+                            value={formData.rollNumber}
+                            onChange={(e) => handleRollNumberChange(e.target.value)}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-mono font-bold text-slate-800 uppercase focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>Date of Birth *</span>
+                            <span className="text-[10px] text-indigo-600 font-semibold normal-case">
+                              {formData.dob ? formatDOB(formData.dob) : 'DD/MM/YYYY'}
+                            </span>
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={formData.dob}
+                            onChange={(e) => handleDobChange(e.target.value)}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>Academic Department *</span>
+                          </label>
+                          <select
+                            value={formData.department}
+                            onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer transition-all"
+                          >
+                            {DEPARTMENTS.map((dept) => (
+                              <option key={dept} value={dept}>
+                                {dept}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>Target Semester *</span>
+                          </label>
+                          <select
+                            value={formData.semester}
+                            onChange={(e) => setFormData({ ...formData, semester: e.target.value })}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer transition-all"
+                          >
+                            {SEMESTERS.map((sem) => (
+                              <option key={sem} value={sem}>
+                                {sem}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 2: Personal & Guardian Contact */}
+                  {(showAllSections || enrollStep === 2) && (
+                    <div className="space-y-4 animate-fade-in">
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800">
+                          <Phone className="w-4 h-4 text-indigo-600" />
+                          <span>Personal &amp; Guardian Contact</span>
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Optional</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
+                        {/* Interactive Gender Pills */}
+                        <div>
+                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            Gender
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {['Male', 'Female', 'Other'].map((g) => (
+                              <button
+                                key={g}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, gender: formData.gender === g ? '' : g })}
+                                className={`h-11 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                                  formData.gender === g
+                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                    : 'bg-slate-50/80 text-slate-700 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200'
+                                }`}
+                              >
+                                {g}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Interactive Blood Group Pills */}
+                        <div>
+                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            Blood Group
+                          </label>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map((bg) => (
+                              <button
+                                key={bg}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, bloodGroup: formData.bloodGroup === bg ? '' : bg })}
+                                className={`py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                                  formData.bloodGroup === bg
+                                    ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                                    : 'bg-slate-50/80 text-slate-700 border-slate-200 hover:bg-rose-50 hover:border-rose-200'
+                                }`}
+                              >
+                                {bg}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            Student Phone
+                          </label>
+                          <input
+                            type="tel"
+                            placeholder="+91 98765 43210"
+                            value={formData.phone}
+                            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            Guardian / Parent Name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Father's or Guardian's Name"
+                            value={formData.guardianName}
+                            onChange={(e) => setFormData({ ...formData, guardianName: e.target.value })}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            Guardian Phone
+                          </label>
+                          <input
+                            type="tel"
+                            placeholder="+91 98765 43210"
+                            value={formData.guardianPhone}
+                            onChange={(e) => setFormData({ ...formData, guardianPhone: e.target.value })}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            Residential Address
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="House / Street, City, State"
+                            value={formData.address}
+                            onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                            className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 3: Academic Portal Credentials */}
+                  {(showAllSections || enrollStep === 3) && (
+                    <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-indigo-50/80 via-sky-50/60 to-violet-50/70 border border-indigo-200/80 space-y-4 animate-fade-in">
+                      <div className="flex items-center justify-between pb-2 border-b border-indigo-200/60">
+                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-950">
+                          <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                          <span>Academic Portal Credentials</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                          Auto-Provisioned
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>Login Email *</span>
+                            {formData.rollNumber.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const clean = formData.rollNumber.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+                                  if (clean) setFormData({ ...formData, email: `${clean}@snitn.edu` });
+                                }}
+                                className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 normal-case flex items-center gap-1 cursor-pointer"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>Auto @snitn.edu</span>
+                              </button>
+                            )}
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            placeholder="student@snitn.edu"
+                            value={formData.email}
+                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                            className="w-full h-11 px-3.5 bg-white border border-indigo-200/80 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <span>{editingStudent ? 'New Password (Optional)' : 'Portal Password'}</span>
+                            {!editingStudent && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFormData({
+                                    ...formData,
+                                    password: computeDefaultPassword(formData.firstName, formData.dob),
+                                  })
+                                }
+                                className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 normal-case flex items-center gap-1 cursor-pointer"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                <span>Reset Auto</span>
+                              </button>
+                            )}
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showFormPassword ? 'text' : 'password'}
+                              placeholder={editingStudent ? 'Leave blank to keep existing' : autoPassPreview}
+                              value={formData.password}
+                              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                              className="w-full h-11 pl-3.5 pr-10 bg-white border border-indigo-200/80 rounded-xl text-sm font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowFormPassword((v) => !v)}
+                              className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-indigo-600 cursor-pointer"
+                              aria-label={showFormPassword ? 'Hide password' : 'Show password'}
+                            >
+                              {showFormPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                          <span className="text-[11px] text-slate-600 mt-1.5 block">
+                            {editingStudent ? (
+                              'Enter at least 6 characters only if resetting password.'
+                            ) : (
+                              <>
+                                Auto rule: <strong>First Name + Birth Year</strong> (e.g.{' '}
+                                <strong className="text-indigo-600 font-mono font-bold">{autoPassPreview}</strong>)
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </form>
+
+                {/* Right Pane: Live Interactive Portal Pass & ID Preview */}
+                <aside
+                  className={`lg:w-80 xl:w-88 shrink-0 p-5 sm:p-6 bg-gradient-to-b from-slate-900 via-slate-950 to-indigo-950 text-white border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col justify-between gap-5 overflow-y-auto ${
+                    showMobilePreview ? 'block' : 'hidden lg:flex'
+                  }`}
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-extrabold uppercase tracking-widest text-sky-300">
+                        Live Portal Pass Preview
                       </span>
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={formData.dob}
-                      onChange={(e) => handleDobChange(e.target.value)}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          step1Done && step3Done
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+                            : 'bg-amber-500/20 text-amber-300 border-amber-400/30'
+                        }`}
+                      >
+                        {step1Done && step3Done ? 'Ready to Issue' : 'In Progress'}
+                      </span>
+                    </div>
+
+                    {/* Mini Live Digital ID Card */}
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-950 via-teal-950/90 to-indigo-950 border border-teal-400/25 shadow-xl space-y-3.5 relative overflow-hidden">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 text-white font-black text-lg flex items-center justify-center shrink-0 border border-white/25 shadow-md">
+                          {fullNamePreview.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="font-extrabold text-sm text-white truncate">{fullNamePreview}</h4>
+                          <p className="text-[11px] font-mono text-sky-300 font-bold truncate">
+                            {formData.rollNumber.trim() || 'ROLL-PENDING'}
+                          </p>
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-white/10 font-mono text-[9px] text-slate-300">
+                            {regIdPreview}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-white/10 text-[10px]">
+                        <div>
+                          <span className="text-slate-400 block text-[9px] uppercase font-bold">Department</span>
+                          <span className="text-slate-100 font-semibold line-clamp-1">{formData.department}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[9px] uppercase font-bold">Semester</span>
+                          <span className="text-slate-100 font-semibold">{formData.semester}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Issued Credentials Box */}
+                    <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Issued Credentials
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyText(
+                              'Credentials',
+                              `Email: ${formData.email || 'pending'}\nPassword: ${effectivePassPreview}\nReg ID: ${regIdPreview}`
+                            )
+                          }
+                          className="text-[10px] font-bold text-sky-300 hover:text-white flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedField === 'Credentials' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          <span>Copy</span>
+                        </button>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Login Email</span>
+                        <span className="font-mono text-[11px] text-white font-semibold break-all">
+                          {formData.email.trim() || 'student@snitn.edu'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Password</span>
+                        <span className="font-mono text-[11px] text-emerald-300 font-bold break-all">
+                          {effectivePassPreview}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Academic Department *</span>
-                    </label>
-                    <select
-                      value={formData.department}
-                      onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer transition-all"
-                    >
-                      {DEPARTMENTS.map((dept) => (
-                        <option key={dept} value={dept}>
-                          {dept}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Target Semester *</span>
-                    </label>
-                    <select
-                      value={formData.semester}
-                      onChange={(e) => setFormData({ ...formData, semester: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer transition-all"
-                    >
-                      {SEMESTERS.map((sem) => (
-                        <option key={sem} value={sem}>
-                          {sem}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+                  <p className="text-[10px] text-slate-400 leading-relaxed">
+                    Submitting provisions the student profile, digital ID card, and instant Student Portal login in one step.
+                  </p>
+                </aside>
               </div>
 
-              {/* Section 2: Personal & Guardian Contact (3 balanced 2-column rows) */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800">
-                    <Phone className="w-4 h-4 text-indigo-600" />
-                    <span>Personal & Guardian Contact</span>
-                  </div>
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Optional</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Gender</span>
-                    </label>
-                    <select
-                      value={formData.gender}
-                      onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer transition-all"
+              {/* Modal Sticky Footer with Step Navigation */}
+              <div className="px-5 sm:px-7 py-3.5 sm:py-4 border-t border-slate-200/80 bg-slate-50/95 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2">
+                  {!showAllSections && enrollStep > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setEnrollStep((s) => Math.max(1, s - 1))}
+                      className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer flex items-center gap-1"
                     >
-                      <option value="">Select Gender</option>
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Blood Group</span>
-                    </label>
-                    <select
-                      value={formData.bloodGroup}
-                      onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer transition-all"
-                    >
-                      <option value="">Select Blood Group</option>
-                      <option value="A+">A+</option>
-                      <option value="A-">A-</option>
-                      <option value="B+">B+</option>
-                      <option value="B-">B-</option>
-                      <option value="O+">O+</option>
-                      <option value="O-">O-</option>
-                      <option value="AB+">AB+</option>
-                      <option value="AB-">AB-</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Student Phone</span>
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="+91 98765 43210"
-                      value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Guardian / Parent Name</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Father's or Guardian's Name"
-                      value={formData.guardianName}
-                      onChange={(e) => setFormData({ ...formData, guardianName: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Guardian Phone</span>
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="+91 98765 43210"
-                      value={formData.guardianPhone}
-                      onChange={(e) => setFormData({ ...formData, guardianPhone: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Residential Address</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="House / Street, City, State"
-                      value={formData.address}
-                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 3: Academic Portal Credentials (1 balanced 2-column row) */}
-              <div className="p-5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-indigo-200/60">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-950">
-                    <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                    <span>Academic Portal Credentials</span>
-                  </div>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    Auto-Provisioned
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Back</span>
+                    </button>
+                  )}
+                  <span className="text-[11px] text-slate-500 font-medium hidden md:inline">
+                    * Mandatory fields • Instant portal access
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>Login Email *</span>
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      placeholder="student@snitn.edu"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-white border border-indigo-200/80 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                    <span className="text-[11px] text-slate-500 mt-1.5 block">
-                      Auto-generated domain: <strong>@snitn.edu</strong>
-                    </span>
-                  </div>
+                <div className="flex items-center gap-2.5 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-4 py-2.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer active:scale-95"
+                  >
+                    Cancel
+                  </button>
 
-                  <div>
-                    <label className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 min-h-[18px]">
-                      <span>{editingStudent ? 'New Password (Optional)' : 'Default Password'}</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder={editingStudent ? 'Leave blank to keep existing' : (computeDefaultPassword(formData.firstName, formData.dob) || 'FirstnameYear')}
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      className="w-full h-11 px-3.5 bg-white border border-indigo-200/80 rounded-xl text-sm font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
-                    />
-                    <span className="text-[11px] text-slate-600 mt-1.5 block">
-                      {editingStudent ? (
-                        'Enter at least 6 characters only if resetting password.'
+                  {!showAllSections && enrollStep < 3 ? (
+                    <button
+                      type="button"
+                      onClick={() => setEnrollStep((s) => Math.min(3, s + 1))}
+                      className="px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-98"
+                    >
+                      <span>Next Step</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      form="student-registration-form"
+                      disabled={submitting}
+                      className="px-5 sm:px-6 py-2.5 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 hover:from-indigo-700 hover:to-violet-800 rounded-xl shadow-md shadow-indigo-500/25 transition-all cursor-pointer disabled:opacity-50 active:scale-98 flex items-center gap-2"
+                    >
+                      {submitting ? (
+                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                       ) : (
                         <>
-                          Auto rule: <strong>First Name + Birth Year</strong> (e.g.{' '}
-                          <strong className="text-indigo-600 font-mono font-bold">
-                            {computeDefaultPassword(formData.firstName, formData.dob) || 'Aarav2004'}
-                          </strong>
-                          )
+                          <UserPlus className="w-4 h-4" />
+                          <span>{editingStudent ? 'Update Student Record' : 'Enroll & Issue Portal ID'}</span>
                         </>
                       )}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </form>
-
-            {/* Modal Sticky Footer */}
-            <div className="px-6 sm:px-8 py-4 border-t border-slate-200/80 bg-slate-50/90 flex items-center justify-between gap-3 shrink-0">
-              <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
-                * Mandatory fields • Instant portal access
-              </span>
-              <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-2.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer active:scale-95"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  form="student-registration-form"
-                  disabled={submitting}
-                  className="px-6 py-2.5 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 hover:from-indigo-700 hover:to-violet-800 rounded-xl shadow-md shadow-indigo-500/25 transition-all cursor-pointer disabled:opacity-50 active:scale-98 flex items-center gap-2"
-                >
-                  {submitting ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <UserPlus className="w-4 h-4" />
-                      <span>{editingStudent ? 'Update Student Record' : 'Register Student'}</span>
-                    </>
+                    </button>
                   )}
-                </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Delete Confirmation Modal */}
       <ConfirmModal
