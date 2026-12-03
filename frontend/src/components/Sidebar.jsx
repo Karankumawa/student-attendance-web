@@ -46,13 +46,24 @@ export const Sidebar = ({ activeView, setActiveView, isMobileOpen, setIsMobileOp
     };
 
     fetchPendingQueries();
-    const interval = setInterval(fetchPendingQueries, 30000); // 30s auto-refresh
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchPendingQueries();
+      }
+    }, 30000); // 30s auto-refresh when tab is visible
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        fetchPendingQueries();
+      }
+    };
     window.addEventListener('queries:updated', fetchPendingQueries);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       isMounted = false;
       clearInterval(interval);
       window.removeEventListener('queries:updated', fetchPendingQueries);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 

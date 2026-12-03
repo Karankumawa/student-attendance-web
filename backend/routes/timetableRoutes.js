@@ -92,11 +92,13 @@ router.post('/', requireAdmin, async (req, res) => {
       });
     }
 
-    // Check for semester time overlap
-    const semesterSlots = await Timetable.find({
-      dayOfWeek,
-      semester: targetSemester,
-    }).lean();
+    // Check for semester conflict, room conflict, and subject existence in parallel
+    const cleanSubject = subject.trim();
+    const [semesterSlots, roomSlots, totalSubjectsInDb] = await Promise.all([
+      Timetable.find({ dayOfWeek, semester: targetSemester }).lean(),
+      Timetable.find({ dayOfWeek, roomNumber: cleanRoom }).lean(),
+      Subject.countDocuments(),
+    ]);
 
     for (const s of semesterSlots) {
       const sStart = parseTimeToMinutes(s.startTime);
@@ -108,12 +110,6 @@ router.post('/', requireAdmin, async (req, res) => {
         });
       }
     }
-
-    // Check for room conflict (prevent double booking of same lecture hall/lab)
-    const roomSlots = await Timetable.find({
-      dayOfWeek,
-      roomNumber: cleanRoom,
-    }).lean();
 
     for (const s of roomSlots) {
       const sStart = parseTimeToMinutes(s.startTime);
@@ -127,12 +123,10 @@ router.post('/', requireAdmin, async (req, res) => {
     }
 
     // Verify that the subject exists in Subject & Course Management
-    const cleanSubject = subject.trim();
-    const totalSubjectsInDb = await Subject.countDocuments();
     if (totalSubjectsInDb > 0) {
       const subjectDoc = await Subject.findOne({
         name: new RegExp(`^${escapeRegex(cleanSubject)}$`, 'i'),
-      });
+      }).select('_id').lean();
       if (!subjectDoc) {
         return res.status(400).json({
           success: false,
@@ -191,6 +185,16 @@ router.put('/:id', requireAdmin, async (req, res) => {
 
     const { dayOfWeek, startTime, endTime, subject, semester, roomNumber } = req.body;
 
+    if (dayOfWeek) {
+      const validDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      if (!validDays.includes(dayOfWeek)) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid dayOfWeek. Must be one of: ${validDays.join(', ')}`,
+        });
+      }
+    }
+
     const checkDay = dayOfWeek || slot.dayOfWeek;
     const checkSem = semester ? semester.trim() : slot.semester;
     const checkStart = startTime ? startTime.trim() : slot.startTime;
@@ -214,12 +218,19 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    // Check for semester conflict excluding current slot
-    const semesterSlots = await Timetable.find({
-      _id: { $ne: slot._id },
-      dayOfWeek: checkDay,
-      semester: checkSem,
-    }).lean();
+    // Check for semester conflict and room conflict in parallel excluding current slot
+    const [semesterSlots, roomSlots] = await Promise.all([
+      Timetable.find({
+        _id: { $ne: slot._id },
+        dayOfWeek: checkDay,
+        semester: checkSem,
+      }).lean(),
+      Timetable.find({
+        _id: { $ne: slot._id },
+        dayOfWeek: checkDay,
+        roomNumber: checkRoom,
+      }).lean(),
+    ]);
 
     for (const s of semesterSlots) {
       const sStart = parseTimeToMinutes(s.startTime);
@@ -231,13 +242,6 @@ router.put('/:id', requireAdmin, async (req, res) => {
         });
       }
     }
-
-    // Check for room conflict excluding current slot
-    const roomSlots = await Timetable.find({
-      _id: { $ne: slot._id },
-      dayOfWeek: checkDay,
-      roomNumber: checkRoom,
-    }).lean();
 
     for (const s of roomSlots) {
       const sStart = parseTimeToMinutes(s.startTime);
@@ -251,13 +255,6 @@ router.put('/:id', requireAdmin, async (req, res) => {
     }
 
     if (dayOfWeek) {
-      const validDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      if (!validDays.includes(dayOfWeek)) {
-        return res.status(400).json({
-          success: false,
-          message: `Invalid dayOfWeek. Must be one of: ${validDays.join(', ')}`,
-        });
-      }
       slot.dayOfWeek = dayOfWeek;
     }
 

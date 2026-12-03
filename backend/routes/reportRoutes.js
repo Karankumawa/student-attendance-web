@@ -108,13 +108,24 @@ const buildReportFilter = (query) => {
 /**
  * Helper: Aggregate Attendance Metrics from Database
  */
-const computeReportData = async (filters, reportType = 'all', minAttendance = 75) => {
+const computeReportData = async (
+  filters,
+  reportType = 'all',
+  minAttendance = 75,
+  { includeSessionDetails = false } = {}
+) => {
   const { studentQuery, attendanceQuery, meta } = buildReportFilter(filters);
 
-  // Parallel fetch students & sessions as lean plain objects
+  // Parallel fetch students & sessions as lean plain objects with field projections
   const [students, sessions] = await Promise.all([
-    Student.find(studentQuery).sort({ rollNumber: 1 }).lean(),
-    Attendance.find(attendanceQuery).sort({ date: 1, subject: 1 }).lean(),
+    Student.find(studentQuery)
+      .select('rollNumber registrationId name department semester email')
+      .sort({ rollNumber: 1 })
+      .lean(),
+    Attendance.find(attendanceQuery)
+      .select('date subject semester records.studentId records.rollNumber records.status')
+      .sort({ date: 1, subject: 1 })
+      .lean(),
   ]);
 
   // Pre-index session records into fast lookup maps: O(S * R) setup vs O(N * S * R) repeated search
@@ -170,12 +181,14 @@ const computeReportData = async (filters, reportType = 'all', minAttendance = 75
         }
         byDate.set(sess.date, dayEntry);
 
-        sessionDetails.push({
-          date: sess.date,
-          subject: sess.subject,
-          semester: sess.semester,
-          status: status,
-        });
+        if (includeSessionDetails) {
+          sessionDetails.push({
+            date: sess.date,
+            subject: sess.subject,
+            semester: sess.semester,
+            status: status,
+          });
+        }
       }
     }
     const percentage = totalClasses > 0 ? Number(((attended / totalClasses) * 100).toFixed(1)) : 0;
@@ -240,7 +253,7 @@ const computeReportData = async (filters, reportType = 'all', minAttendance = 75
       classesNeededFor75,
       isDefaulter,
       dailyAttendance,
-      sessionDetails,
+      ...(includeSessionDetails ? { sessionDetails } : {}),
     };
   });
 

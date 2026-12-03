@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Save,
   CheckCheck,
@@ -168,30 +168,38 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
   }, [initialSession]);
 
   // Load courses dynamically from database for chosen semester
+  const initialSessionRef = useRef(initialSession);
+  useEffect(() => {
+    initialSessionRef.current = initialSession;
+  }, [initialSession]);
+
+  const rosterRequestIdRef = useRef(0);
+
   const fetchSemesterCourses = useCallback(async () => {
     try {
       const res = await axiosClient.get(`/subjects?semester=${semester}`);
       if (res.data.success && res.data.data) {
         const subjs = res.data.data.map((s) => s.name);
         setAvailableSubjects(subjs);
+        const initSess = initialSessionRef.current;
         if (subjs.length > 0) {
           setSubject((currentSubject) => {
             if (!currentSubject || !subjs.includes(currentSubject)) {
-              if (initialSession && initialSession.semester === semester && subjs.includes(initialSession.subject)) {
-                return initialSession.subject;
+              if (initSess && initSess.semester === semester && subjs.includes(initSess.subject)) {
+                return initSess.subject;
               }
               return subjs[0];
             }
             return currentSubject;
           });
-        } else if (!(initialSession && initialSession.semester === semester && initialSession.subject)) {
+        } else if (!(initSess && initSess.semester === semester && initSess.subject)) {
           setSubject('');
         }
       }
     } catch (err) {
       console.warn('Could not load subjects from database:', err);
     }
-  }, [semester, initialSession]);
+  }, [semester]);
 
   useEffect(() => {
     fetchSemesterCourses();
@@ -199,6 +207,7 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
 
   const loadSessionAttendance = useCallback(async () => {
     const activeSubject = customSubject.trim() || subject;
+    const requestId = ++rosterRequestIdRef.current;
     try {
       setLoadingRoster(true);
       // Fetch students and existing attendance session concurrently in parallel
@@ -213,6 +222,9 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
           : Promise.resolve({ data: { data: null } }),
       ]);
 
+      // Ignore stale responses if a newer request has been issued
+      if (requestId !== rosterRequestIdRef.current) return;
+
       const semesterStudents = studentRes.data.data || [];
       setStudents(semesterStudents);
 
@@ -223,7 +235,6 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
         });
         setRecords(initialMap);
         setIsSavedSession(false);
-        setLoadingRoster(false);
         return;
       }
 
@@ -253,10 +264,13 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
 
       setRecords(initialMap);
     } catch (err) {
+      if (requestId !== rosterRequestIdRef.current) return;
       console.error('Error loading session attendance:', err);
       showToast?.({ message: 'Error loading attendance roster', type: 'error' });
     } finally {
-      setLoadingRoster(false);
+      if (requestId === rosterRequestIdRef.current) {
+        setLoadingRoster(false);
+      }
     }
   }, [semester, customSubject, subject, date, showToast]);
 
@@ -401,63 +415,88 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
   };
 
   // Calculations for current active roster - default is Absent
-  const presentCount = students.filter((s) => records[s._id] === 'Present').length;
+  const presentCount = useMemo(
+    () => students.filter((s) => records[s._id] === 'Present').length,
+    [students, records]
+  );
   const absentCount = students.length - presentCount;
   const attendanceRate =
     students.length > 0 ? Math.round((presentCount / students.length) * 100) : 0;
 
   // Filtered Roster for Taking Attendance
-  const filteredRosterStudents = students.filter((s) => {
-    if (rosterFilter === 'present' && records[s._id] !== 'Present') return false;
-    if (rosterFilter === 'absent' && records[s._id] === 'Present') return false;
-    if (!rosterSearch.trim()) return true;
-    const term = rosterSearch.toLowerCase();
-    return (
-      s.name.toLowerCase().includes(term) ||
-      s.rollNumber.toLowerCase().includes(term) ||
-      (s.registrationId && s.registrationId.toLowerCase().includes(term))
-    );
-  });
+  const filteredRosterStudents = useMemo(() => {
+    const term = rosterSearch.trim().toLowerCase();
+    return students.filter((s) => {
+      if (rosterFilter === 'present' && records[s._id] !== 'Present') return false;
+      if (rosterFilter === 'absent' && records[s._id] === 'Present') return false;
+      if (!term) return true;
+      return (
+        s.name.toLowerCase().includes(term) ||
+        s.rollNumber.toLowerCase().includes(term) ||
+        (s.registrationId && s.registrationId.toLowerCase().includes(term))
+      );
+    });
+  }, [students, records, rosterFilter, rosterSearch]);
 
   // Filtered Summary for search and category
-  const filteredSummary = summaryData.filter((st) => {
-    // Category filter
-    if (summaryCategory === 'eligible' && (st.percentage < 75 || st.totalClasses === 0)) return false;
-    if (summaryCategory === 'warning' && (st.percentage < 60 || st.percentage >= 75 || st.totalClasses === 0)) return false;
-    if (summaryCategory === 'defaulter' && (st.percentage >= 60 || st.totalClasses === 0)) return false;
-
-    if (!summarySearch.trim()) return true;
-    const term = summarySearch.toLowerCase();
-    return (
-      (st.name && st.name.toLowerCase().includes(term)) ||
-      (st.rollNumber && st.rollNumber.toLowerCase().includes(term)) ||
-      (st.department && st.department.toLowerCase().includes(term))
-    );
-  });
+  const filteredSummary = useMemo(() => {
+    const term = summarySearch.trim().toLowerCase();
+    return summaryData.filter((st) => {
+      if (summaryCategory === 'eligible' && (st.percentage < 75 || st.totalClasses === 0)) return false;
+      if (summaryCategory === 'warning' && (st.percentage < 60 || st.percentage >= 75 || st.totalClasses === 0)) return false;
+      if (summaryCategory === 'defaulter' && (st.percentage >= 60 || st.totalClasses === 0)) return false;
+      if (!term) return true;
+      return (
+        (st.name && st.name.toLowerCase().includes(term)) ||
+        (st.rollNumber && st.rollNumber.toLowerCase().includes(term)) ||
+        (st.department && st.department.toLowerCase().includes(term))
+      );
+    });
+  }, [summaryData, summaryCategory, summarySearch]);
 
   // Filtered Sessions History for search
-  const filteredSessionsHistory = sessionsHistory.filter((sess) => {
-    if (!historySearch.trim()) return true;
-    const term = historySearch.toLowerCase();
-    return (
+  const filteredSessionsHistory = useMemo(() => {
+    const term = historySearch.trim().toLowerCase();
+    if (!term) return sessionsHistory;
+    return sessionsHistory.filter((sess) => (
       (sess.subject && sess.subject.toLowerCase().includes(term)) ||
       (sess.date && sess.date.toLowerCase().includes(term)) ||
       (sess.semester && sess.semester.toLowerCase().includes(term))
-    );
-  });
+    ));
+  }, [sessionsHistory, historySearch]);
 
   // KPI Analytics Metrics for the Summary Section
-  const summaryTotalStudents = summaryData.length;
-  const summaryEligibleCount = summaryData.filter((s) => s.totalClasses > 0 && s.percentage >= 75).length;
-  const summaryWarningCount = summaryData.filter((s) => s.totalClasses > 0 && s.percentage >= 60 && s.percentage < 75).length;
-  const summaryDefaulterCount = summaryData.filter((s) => s.totalClasses > 0 && s.percentage < 60).length;
+  const {
+    summaryTotalStudents,
+    summaryEligibleCount,
+    summaryWarningCount,
+    summaryDefaulterCount,
+    summaryAveragePercentage,
+  } = useMemo(() => {
+    const total = summaryData.length;
+    let eligible = 0;
+    let warning = 0;
+    let defaulter = 0;
+    let pctSum = 0;
+
+    for (const s of summaryData) {
+      pctSum += s.percentage || 0;
+      if (s.totalClasses > 0) {
+        if (s.percentage >= 75) eligible += 1;
+        else if (s.percentage >= 60) warning += 1;
+        else defaulter += 1;
+      }
+    }
+
+    return {
+      summaryTotalStudents: total,
+      summaryEligibleCount: eligible,
+      summaryWarningCount: warning,
+      summaryDefaulterCount: defaulter,
+      summaryAveragePercentage: total > 0 ? Math.round(pctSum / total) : 0,
+    };
+  }, [summaryData]);
   const summaryTotalSessions = sessionsHistory.length;
-  const summaryAveragePercentage =
-    summaryTotalStudents > 0
-      ? Math.round(
-          summaryData.reduce((acc, curr) => acc + (curr.percentage || 0), 0) / summaryTotalStudents
-        )
-      : 0;
 
   const exportSummaryCSV = () => {
     if (filteredSummary.length === 0) {

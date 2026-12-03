@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import axiosClient from '../api/axiosClient';
 
 const AuthContext = createContext(null);
@@ -59,7 +59,7 @@ export const AuthProvider = ({ children }) => {
     };
   }, [logout]);
 
-  const login = async (email, password, role) => {
+  const login = useCallback(async (email, password, role) => {
     try {
       const payload = { email, password };
       if (role) payload.role = role;
@@ -78,18 +78,21 @@ export const AuthProvider = ({ children }) => {
         err.response?.data?.message || err.message || 'An error occurred during authentication';
       return { success: false, message };
     }
-  };
+  }, []);
 
-  const value = {
-    user,
-    token,
-    isAuthenticated: Boolean(token),
-    isAdmin: user?.role === 'admin',
-    isStudent: user?.role === 'student',
-    loading,
-    login,
-    logout,
-  };
+  const value = useMemo(
+    () => ({
+      user,
+      token,
+      isAuthenticated: Boolean(token),
+      isAdmin: user?.role === 'admin',
+      isStudent: user?.role === 'student',
+      loading,
+      login,
+      logout,
+    }),
+    [user, token, loading, login, logout]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

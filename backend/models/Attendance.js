@@ -32,7 +32,6 @@ const attendanceSchema = new mongoose.Schema(
     date: {
       type: String,
       required: [true, 'Date in YYYY-MM-DD format is required'],
-      index: true,
       match: [/^\d{4}-\d{2}-\d{2}$/, 'Date must be formatted as YYYY-MM-DD'],
     },
     subject: {
@@ -46,14 +45,6 @@ const attendanceSchema = new mongoose.Schema(
       default: 'Semester 1',
     },
     records: [attendanceRecordSchema],
-    createdAt: {
-      type: Date,
-      default: Date.now,
-    },
-    updatedAt: {
-      type: Date,
-      default: Date.now,
-    },
   },
   {
     timestamps: true,

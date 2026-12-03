@@ -90,8 +90,12 @@ router.post('/', async (req, res) => {
     const targetSemester = semester || 'Semester 1';
 
     // Fetch student info to guarantee valid rollNumber and name
-    const studentIds = records.map((r) => r.studentId).filter(Boolean);
-    const studentDocs = await Student.find({ _id: { $in: studentIds } }).lean();
+    const studentIds = records
+      .map((r) => (r.studentId ? String(r.studentId) : ''))
+      .filter((id) => isValidObjectId(id));
+    const studentDocs = studentIds.length > 0
+      ? await Student.find({ _id: { $in: studentIds } }).select('rollNumber name').lean()
+      : [];
     const studentMap = new Map(studentDocs.map((s) => [s._id.toString(), s]));
 
     // Format and clean records - default to Absent unless explicitly marked Present
@@ -162,8 +166,13 @@ router.get('/summary', async (req, res) => {
     if (subject && subject !== 'All') attendanceQuery.subject = subject;
 
     const [students, sessions] = await Promise.all([
-      Student.find(studentQuery).sort({ rollNumber: 1 }).lean(),
-      Attendance.find(attendanceQuery).lean(),
+      Student.find(studentQuery)
+        .select('name rollNumber department semester')
+        .sort({ rollNumber: 1 })
+        .lean(),
+      Attendance.find(attendanceQuery)
+        .select('semester records.studentId records.rollNumber records.status')
+        .lean(),
     ]);
 
     // Pre-index session records into fast lookup maps (O(S * R) setup vs O(N * S * R) repeated search)
@@ -273,7 +282,7 @@ router.get('/dashboard-stats', async (req, res) => {
       Student.countDocuments(),
       Note.countDocuments(),
       Timetable.find({ dayOfWeek: currentDay }).lean(),
-      Attendance.find({ date: todayDateString }).lean(),
+      Attendance.find({ date: todayDateString }).select('date subject semester').lean(),
       Attendance.aggregate([
         {
           $project: {
@@ -385,8 +394,12 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    const studentIds = records.map((r) => r.studentId).filter(Boolean);
-    const studentDocs = await Student.find({ _id: { $in: studentIds } }).lean();
+    const studentIds = records
+      .map((r) => (r.studentId ? String(r.studentId) : ''))
+      .filter((id) => isValidObjectId(id));
+    const studentDocs = studentIds.length > 0
+      ? await Student.find({ _id: { $in: studentIds } }).select('rollNumber name').lean()
+      : [];
     const studentMap = new Map(studentDocs.map((s) => [s._id.toString(), s]));
 
     const cleanedRecords = records.map((rec) => {

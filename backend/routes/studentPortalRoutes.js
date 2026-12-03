@@ -18,22 +18,22 @@ router.use(requireStudent);
 // Helper to get authenticated student profile
 const getStudentProfile = async (userId, studentId) => {
   if (studentId) {
-    const student = await Student.findById(studentId);
+    const student = await Student.findById(studentId).lean();
     if (student) return student;
   }
   // Fallback search by userId
-  const byUser = await Student.findOne({ userId });
+  const byUser = await Student.findOne({ userId }).lean();
   if (byUser) return byUser;
 
   // Fallback search by User's studentId or email
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select('studentId email').lean();
   if (user) {
     if (user.studentId) {
-      const byUserStudentId = await Student.findById(user.studentId);
+      const byUserStudentId = await Student.findById(user.studentId).lean();
       if (byUserStudentId) return byUserStudentId;
     }
     if (user.email) {
-      return Student.findOne({ email: user.email });
+      return Student.findOne({ email: user.email }).lean();
     }
   }
   return null;
@@ -69,7 +69,9 @@ router.get('/dashboard', async (req, res) => {
           { 'records.studentId': student._id },
           { 'records.rollNumber': new RegExp(`^${escapeRegex(student.rollNumber)}$`, 'i') },
         ],
-      }).lean(),
+      })
+        .select('semester records.studentId records.rollNumber records.status')
+        .lean(),
       Timetable.find({
         semester: student.semester,
         dayOfWeek: currentDay,
@@ -183,10 +185,13 @@ router.get('/attendance', async (req, res) => {
         { 'records.studentId': student._id },
         { 'records.rollNumber': new RegExp(`^${escapeRegex(student.rollNumber)}$`, 'i') },
       ],
-    }).sort({
-      date: -1,
-      createdAt: -1,
-    }).lean();
+    })
+      .select('date subject semester records.studentId records.rollNumber records.status')
+      .sort({
+        date: -1,
+        createdAt: -1,
+      })
+      .lean();
 
     let totalClasses = 0;
     let attendedClasses = 0;
@@ -446,8 +451,6 @@ router.get('/profile', async (req, res) => {
       });
     }
 
-    const user = await User.findById(req.user._id).lean();
-
     return res.status(200).json({
       success: true,
       data: {
@@ -455,7 +458,7 @@ router.get('/profile', async (req, res) => {
         name: student.name,
         firstName: student.firstName || '',
         lastName: student.lastName || '',
-        email: student.email || user?.email || '',
+        email: student.email || req.user?.email || '',
         rollNumber: student.rollNumber,
         registrationId: student.registrationId || `STU-${student.rollNumber}`,
         department: student.department || 'Computer Science & Engineering',

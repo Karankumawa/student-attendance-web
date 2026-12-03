@@ -192,7 +192,7 @@ router.post('/', async (req, res) => {
     // Generate unique Registration ID
     const registrationId = `STU-${trimmedRoll.replace(/[^A-Za-z0-9]/g, '')}`;
 
-    // 3. Create Student profile
+    // 3. Pre-link Student profile and User login account, and save in parallel
     const student = new Student({
       name: fullName,
       firstName: cleanFirst,
@@ -210,9 +210,7 @@ router.post('/', async (req, res) => {
       bloodGroup: bloodGroup ? String(bloodGroup).trim() : '',
       address: address ? String(address).trim() : '',
     });
-    await student.save();
 
-    // 4. Create linked User login account with student role
     const studentUser = new User({
       email: studentEmail,
       password: studentPassword,
@@ -220,11 +218,19 @@ router.post('/', async (req, res) => {
       role: 'student',
       studentId: student._id,
     });
-    await studentUser.save();
 
-    // Link user back to student
     student.userId = studentUser._id;
-    await student.save();
+
+    try {
+      await Promise.all([student.save(), studentUser.save()]);
+    } catch (saveErr) {
+      // Clean up partial writes if either save failed
+      await Promise.allSettled([
+        Student.findByIdAndDelete(student._id),
+        User.findByIdAndDelete(studentUser._id),
+      ]);
+      throw saveErr;
+    }
 
     return res.status(201).json({
       success: true,
@@ -285,6 +291,13 @@ router.put('/:id', async (req, res) => {
         message: 'Student not found',
       });
     }
+
+    const prevName = student.name;
+    const prevRoll = student.rollNumber;
+    const prevDept = student.department;
+    const prevSem = student.semester;
+    const prevEmail = student.email;
+    const prevPhone = student.phone;
 
     if (rollNumber) {
       const trimmedRoll = rollNumber.trim().toUpperCase();
@@ -360,32 +373,52 @@ router.put('/:id', async (req, res) => {
 
     await student.save();
 
-    // Synchronize student's updated name & roll number across existing attendance records
-    await Attendance.updateMany(
-      { 'records.studentId': student._id },
-      {
-        $set: {
-          'records.$[elem].name': student.name,
-          'records.$[elem].rollNumber': student.rollNumber,
-        },
-      },
-      { arrayFilters: [{ 'elem.studentId': student._id }] }
-    );
+    const syncTasks = [];
+    if (student.name !== prevName || student.rollNumber !== prevRoll) {
+      // Synchronize student's updated name & roll number across existing attendance records
+      syncTasks.push(
+        Attendance.updateMany(
+          { 'records.studentId': student._id },
+          {
+            $set: {
+              'records.$[elem].name': student.name,
+              'records.$[elem].rollNumber': student.rollNumber,
+            },
+          },
+          { arrayFilters: [{ 'elem.studentId': student._id }] }
+        )
+      );
+    }
 
-    // Synchronize student's updated details across their submitted queries
-    await StudentQuery.updateMany(
-      { studentId: student._id },
-      {
-        $set: {
-          studentName: student.name,
-          rollNumber: student.rollNumber,
-          department: student.department,
-          semester: student.semester,
-          email: student.email,
-          phone: student.phone,
-        },
-      }
-    );
+    if (
+      student.name !== prevName ||
+      student.rollNumber !== prevRoll ||
+      student.department !== prevDept ||
+      student.semester !== prevSem ||
+      student.email !== prevEmail ||
+      student.phone !== prevPhone
+    ) {
+      // Synchronize student's updated details across their submitted queries
+      syncTasks.push(
+        StudentQuery.updateMany(
+          { studentId: student._id },
+          {
+            $set: {
+              studentName: student.name,
+              rollNumber: student.rollNumber,
+              department: student.department,
+              semester: student.semester,
+              email: student.email,
+              phone: student.phone,
+            },
+          }
+        )
+      );
+    }
+
+    if (syncTasks.length > 0) {
+      await Promise.all(syncTasks);
+    }
 
     // Update associated User account if exists
     let studentUser = await User.findOne({
@@ -453,45 +486,41 @@ router.delete('/:id', async (req, res) => {
       });
     }
 
-    // Delete Student profile
-    await Student.findByIdAndDelete(req.params.id);
-
-    // Delete linked User login account
-    await User.deleteMany({
-      $or: [
-        { studentId: student._id },
-        ...(student.userId ? [{ _id: student.userId }] : []),
-        ...(student.email ? [{ email: student.email }] : []),
-      ],
-    });
-
-    // Delete associated student profile queries/messages
-    await StudentQuery.deleteMany({
-      $or: [
-        { studentId: student._id },
-        { rollNumber: student.rollNumber },
-      ],
-    });
-
-    // Clean up student's past records from attendance using index filter
-    await Attendance.updateMany(
-      {
+    // Delete Student profile, linked User login account, queries, and attendance entries in parallel
+    await Promise.all([
+      Student.findByIdAndDelete(req.params.id),
+      User.deleteMany({
         $or: [
-          { 'records.studentId': student._id },
-          { 'records.rollNumber': student.rollNumber },
+          { studentId: student._id },
+          ...(student.userId ? [{ _id: student.userId }] : []),
+          ...(student.email ? [{ email: student.email }] : []),
         ],
-      },
-      {
-        $pull: {
-          records: {
-            $or: [
-              { studentId: student._id },
-              { rollNumber: student.rollNumber },
-            ],
-          },
+      }),
+      StudentQuery.deleteMany({
+        $or: [
+          { studentId: student._id },
+          { rollNumber: student.rollNumber },
+        ],
+      }),
+      Attendance.updateMany(
+        {
+          $or: [
+            { 'records.studentId': student._id },
+            { 'records.rollNumber': student.rollNumber },
+          ],
         },
-      }
-    );
+        {
+          $pull: {
+            records: {
+              $or: [
+                { studentId: student._id },
+                { rollNumber: student.rollNumber },
+              ],
+            },
+          },
+        }
+      ),
+    ]);
 
     return res.status(200).json({
       success: true,
