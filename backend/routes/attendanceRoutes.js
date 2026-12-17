@@ -3,6 +3,8 @@ const Attendance = require('../models/Attendance');
 const Student = require('../models/Student');
 const Timetable = require('../models/Timetable');
 const Note = require('../models/Note');
+const Subject = require('../models/Subject');
+const StudentQuery = require('../models/StudentQuery');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
 const { getLocalDateString, sortSlotsByTime, isValidDateFormat } = require('../utils/timeHelper');
 const { isValidObjectId } = require('../utils/validationHelper');
@@ -242,6 +244,8 @@ router.get('/dashboard-stats', async (req, res) => {
       recentNotes,
       rawTodaysClasses,
       allSessions,
+      totalSubjects,
+      pendingQueries,
     ] = await Promise.all([
       Student.find({})
         .select('name rollNumber department semester')
@@ -255,16 +259,22 @@ router.get('/dashboard-stats', async (req, res) => {
         .lean(),
       Timetable.find({ dayOfWeek: currentDay }).lean(),
       Attendance.find({})
-        .select('date subject semester records.studentId records.rollNumber records.status')
+        .select('date subject semester createdAt records.studentId records.rollNumber records.status')
+        .sort({ date: -1, createdAt: -1 })
         .lean(),
+      Subject.countDocuments(),
+      StudentQuery.countDocuments({ status: 'Pending' }),
     ]);
 
-    const todaysClasses = sortSlotsByTime(rawTodaysClasses);
+    const sortedTodaysClasses = sortSlotsByTime(rawTodaysClasses);
     const todaysAttendanceSessions = [];
+    const todaysSessionKeys = new Set();
     let totalRecordsCount = 0;
     let totalPresentCount = 0;
+    const recentSessions = [];
 
-    for (const sess of allSessions) {
+    for (let i = 0; i < allSessions.length; i += 1) {
+      const sess = allSessions[i];
       if (sess.date === todayDateString) {
         todaysAttendanceSessions.push({
           _id: sess._id,
@@ -272,14 +282,41 @@ router.get('/dashboard-stats', async (req, res) => {
           subject: sess.subject,
           semester: sess.semester,
         });
+        todaysSessionKeys.add(
+          `${String(sess.subject || '').trim().toLowerCase()}::${String(sess.semester || '').trim().toLowerCase()}`
+        );
       }
-      for (const rec of sess.records || []) {
+
+      let sessionPresent = 0;
+      const recs = sess.records || [];
+      for (const rec of recs) {
         totalRecordsCount += 1;
         if (rec.status === 'Present') {
           totalPresentCount += 1;
+          sessionPresent += 1;
         }
       }
+
+      if (recentSessions.length < 4) {
+        const sessionTotal = recs.length;
+        recentSessions.push({
+          _id: sess._id,
+          date: sess.date,
+          subject: sess.subject,
+          semester: sess.semester,
+          presentCount: sessionPresent,
+          totalCount: sessionTotal,
+          rate: sessionTotal > 0 ? Math.round((sessionPresent / sessionTotal) * 100) : 0,
+        });
+      }
     }
+
+    const todaysClasses = sortedTodaysClasses.map((slot) => ({
+      ...slot,
+      isMarkedToday: todaysSessionKeys.has(
+        `${String(slot.subject || '').trim().toLowerCase()}::${String(slot.semester || '').trim().toLowerCase()}`
+      ),
+    }));
 
     const averageAttendance =
       totalRecordsCount > 0
@@ -288,15 +325,57 @@ router.get('/dashboard-stats', async (req, res) => {
 
     const sessionLookups = buildSessionLookups(allSessions);
     const summaries = computeStudentSummaries(allStudents, sessionLookups);
-    const defaulters = summaries
-      .filter((s) => s.totalClasses > 0 && s.percentage < 75)
+    const evaluatedStudents = summaries.filter((s) => s.totalClasses > 0);
+    const compliantCount = evaluatedStudents.filter((s) => s.percentage >= 75).length;
+    const allDefaulters = evaluatedStudents.filter((s) => s.percentage < 75);
+    const defaulterCount = allDefaulters.length;
+    const complianceRate =
+      evaluatedStudents.length > 0
+        ? Number(((compliantCount / evaluatedStudents.length) * 100).toFixed(1))
+        : 100;
+
+    const defaulters = [...allDefaulters]
+      .sort((a, b) => a.percentage - b.percentage)
       .slice(0, 5);
+
+    const semesterMap = new Map();
+    for (const s of summaries) {
+      const sem = s.semester || 'Unassigned';
+      if (!semesterMap.has(sem)) {
+        semesterMap.set(sem, { semester: sem, studentCount: 0, evaluatedCount: 0, pctSum: 0, defaulters: 0 });
+      }
+      const entry = semesterMap.get(sem);
+      entry.studentCount += 1;
+      if (s.totalClasses > 0) {
+        entry.evaluatedCount += 1;
+        entry.pctSum += s.percentage;
+        if (s.percentage < 75) {
+          entry.defaulters += 1;
+        }
+      }
+    }
+
+    const semesterBreakdown = Array.from(semesterMap.values())
+      .sort((a, b) => a.semester.localeCompare(b.semester, undefined, { numeric: true }))
+      .map((item) => ({
+        semester: item.semester,
+        studentCount: item.studentCount,
+        avgAttendance:
+          item.evaluatedCount > 0 ? Number((item.pctSum / item.evaluatedCount).toFixed(1)) : 0,
+        defaulters: item.defaulters,
+      }));
 
     return res.status(200).json({
       success: true,
       stats: {
         totalStudents: allStudents.length,
         totalNotes,
+        totalSubjects,
+        pendingQueries,
+        totalSessions: allSessions.length,
+        compliantCount,
+        defaulterCount,
+        complianceRate,
         currentDay,
         todayDateString,
         todaysClassesCount: todaysClasses.length,
@@ -307,6 +386,8 @@ router.get('/dashboard-stats', async (req, res) => {
       },
       defaulters,
       recentNotes,
+      recentSessions,
+      semesterBreakdown,
     });
   } catch (error) {
     console.error('[Dashboard Stats Error]:', error);

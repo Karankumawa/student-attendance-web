@@ -154,7 +154,13 @@ const MainApp = () => {
   // Role Protection: Admin / Faculty strictly renders Admin Dashboard
   if (user?.role === 'admin') {
     return (
-      <div className="min-h-screen bg-slate-100/60 text-slate-800 flex relative antialiased selection:bg-indigo-500 selection:text-white">
+      <div className="min-h-screen bg-[#f4f7fb] text-slate-800 flex relative antialiased selection:bg-indigo-500 selection:text-white">
+        {/* Subtle Ambient Background Aura */}
+        <div className="fixed inset-0 pointer-events-none overflow-hidden no-print" aria-hidden="true">
+          <div className="absolute -top-40 right-0 w-[520px] h-[520px] rounded-full bg-indigo-200/25 blur-3xl" />
+          <div className="absolute top-1/3 left-64 w-[420px] h-[420px] rounded-full bg-sky-200/20 blur-3xl" />
+        </div>
+
         {/* Sidebar Navigation */}
         <Sidebar
           activeView={activeView}
@@ -164,10 +170,10 @@ const MainApp = () => {
         />
 
         {/* Main Content Area */}
-        <div className="flex-1 md:pl-72 flex flex-col min-w-0">
+        <div className="flex-1 md:pl-72 flex flex-col min-w-0 relative z-10">
           <Navbar activeView={activeView} setIsMobileOpen={setIsMobileOpen} />
 
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <main className="flex-1 px-4 py-5 sm:px-6 sm:py-7 lg:px-8 max-w-[1400px] w-full mx-auto">
             <Suspense fallback={<ViewLoadingFallback />}>
               {renderActiveView()}
             </Suspense>
