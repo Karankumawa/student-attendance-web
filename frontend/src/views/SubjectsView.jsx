@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BookOpen,
   Plus,
@@ -35,6 +35,8 @@ const DEPARTMENTS = [
   'Civil Engineering',
 ];
 
+const CURRENT_YEAR = String(new Date().getFullYear());
+
 export const SubjectsView = ({ showToast }) => {
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +63,7 @@ export const SubjectsView = ({ showToast }) => {
   // Delete Confirmation State
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const fetchRequestIdRef = useRef(0);
 
   // Debounced search
   useEffect(() => {
@@ -71,21 +74,29 @@ export const SubjectsView = ({ showToast }) => {
   }, [search]);
 
   const fetchSubjects = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     try {
       setLoading(true);
-      let query = `?semester=${selectedSemester}&department=${selectedDepartment}`;
+      const params = {
+        semester: selectedSemester,
+        department: selectedDepartment,
+      };
       if (debouncedSearch) {
-        query += `&search=${encodeURIComponent(debouncedSearch)}`;
+        params.search = debouncedSearch;
       }
-      const res = await axiosClient.get(`/subjects${query}`);
+      const res = await axiosClient.get('/subjects', { params });
+      if (requestId !== fetchRequestIdRef.current) return;
       if (res.data.success) {
         setSubjects(res.data.data || []);
       }
     } catch (err) {
+      if (requestId !== fetchRequestIdRef.current) return;
       console.error('Error fetching subjects:', err);
       showToast?.({ message: 'Failed to load subjects from database', type: 'error' });
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedSemester, selectedDepartment, debouncedSearch, showToast]);
 
@@ -134,17 +145,25 @@ export const SubjectsView = ({ showToast }) => {
 
     try {
       setSubmitting(true);
+      const payload = {
+        ...formData,
+        name: formData.name.trim(),
+        code: (formData.code || '').trim().toUpperCase(),
+        academicYear: (formData.academicYear || '').trim(),
+        description: (formData.description || '').trim(),
+        credits: Number(formData.credits),
+      };
       if (editingSubject) {
-        const res = await axiosClient.put(`/subjects/${editingSubject._id}`, formData);
+        const res = await axiosClient.put(`/subjects/${editingSubject._id}`, payload);
         if (res.data.success) {
-          showToast?.({ message: `Subject "${formData.name}" updated successfully!`, type: 'success' });
+          showToast?.({ message: `Subject "${payload.name}" updated successfully!`, type: 'success' });
           setIsModalOpen(false);
           fetchSubjects();
         }
       } else {
-        const res = await axiosClient.post('/subjects', formData);
+        const res = await axiosClient.post('/subjects', payload);
         if (res.data.success) {
-          showToast?.({ message: `Subject "${formData.name}" added to database!`, type: 'success' });
+          showToast?.({ message: `Subject "${payload.name}" added to database!`, type: 'success' });
           setIsModalOpen(false);
           fetchSubjects();
         }
@@ -176,6 +195,10 @@ export const SubjectsView = ({ showToast }) => {
   // Metrics
   const totalCredits = subjects.reduce((acc, curr) => acc + (curr.credits || 0), 0);
   const distinctSemesters = Array.from(new Set(subjects.map((s) => s.semester))).length;
+  const displayAcademicYear =
+    Array.from(new Set(subjects.map((s) => s.academicYear).filter(Boolean)))
+      .slice(0, 2)
+      .join(', ') || CURRENT_YEAR;
 
   return (
     <div className="space-y-6 pb-12 animate-fade-in">
@@ -258,7 +281,7 @@ export const SubjectsView = ({ showToast }) => {
           </div>
           <div>
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Year</p>
-            <h3 className="text-2xl font-black text-slate-900 mt-0.5">2026</h3>
+            <h3 className="text-2xl font-black text-slate-900 mt-0.5 truncate">{displayAcademicYear}</h3>
           </div>
         </div>
       </div>

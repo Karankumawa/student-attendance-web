@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BookOpen,
   Plus,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import ConfirmModal from '../components/ConfirmModal';
+import { isSafeHttpUrl } from '../utils/dateUtils';
 
 const SEMESTERS = [
   'All Semesters',
@@ -57,6 +58,7 @@ export const NotesView = ({ showToast, initialNoteId, onNoteOpened }) => {
 
   // Delete Target State
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const fetchRequestIdRef = useRef(0);
 
   const fetchDynamicSubjects = useCallback(async () => {
     try {
@@ -78,21 +80,29 @@ export const NotesView = ({ showToast, initialNoteId, onNoteOpened }) => {
   }, [search]);
 
   const fetchNotes = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     try {
       setLoading(true);
-      let query = `?subject=${selectedSubject}&semester=${selectedSemester}`;
+      const params = {
+        subject: selectedSubject,
+        semester: selectedSemester,
+      };
       if (debouncedSearch) {
-        query += `&search=${encodeURIComponent(debouncedSearch)}`;
+        params.search = debouncedSearch;
       }
-      const res = await axiosClient.get(`/notes${query}`);
+      const res = await axiosClient.get('/notes', { params });
+      if (requestId !== fetchRequestIdRef.current) return;
       if (res.data.success) {
         setNotes(res.data.data || []);
       }
     } catch (err) {
+      if (requestId !== fetchRequestIdRef.current) return;
       console.error('Error fetching notes:', err);
       showToast?.({ message: 'Failed to load study notes', type: 'error' });
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedSubject, selectedSemester, debouncedSearch, showToast]);
 
@@ -273,7 +283,7 @@ export const NotesView = ({ showToast, initialNoteId, onNoteOpened }) => {
               className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
             >
               <option value="All">All Semesters</option>
-              {SEMESTERS.map((s) => (
+              {SEMESTERS.filter((s) => s !== 'All Semesters').map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -357,7 +367,7 @@ export const NotesView = ({ showToast, initialNoteId, onNoteOpened }) => {
                     {new Date(note.createdAt).toLocaleDateString()}
                   </span>
 
-                  {note.resourceUrl && (
+                  {isSafeHttpUrl(note.resourceUrl) && (
                     <a
                       href={note.resourceUrl}
                       target="_blank"
@@ -584,7 +594,7 @@ export const NotesView = ({ showToast, initialNoteId, onNoteOpened }) => {
               {viewingNote.content}
             </div>
 
-            {viewingNote.resourceUrl && (
+            {isSafeHttpUrl(viewingNote.resourceUrl) && (
               <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-center justify-between mb-5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-indigo-900">
                   <LinkIcon className="w-4 h-4 text-indigo-600" />

@@ -3,7 +3,6 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Student = require('../models/Student');
 const { protect } = require('../middleware/authMiddleware');
-const { escapeRegex } = require('../utils/regexHelper');
 
 const router = express.Router();
 
@@ -23,7 +22,7 @@ router.post('/login', async (req, res) => {
   try {
     const { email, password, role } = req.body;
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({
         success: false,
         message: 'Please provide both email and password',
@@ -49,32 +48,42 @@ router.post('/login', async (req, res) => {
     }
 
     // 2. Fallback: Check if student exists in Student collection (by Email, Roll Number, or Registration ID)
+    let fallbackStudentProfile = null;
     if (!user) {
-      const safeSearch = escapeRegex(normalizedEmail);
-      const studentProfile = await Student.findOne({
+      const normalizedUpper = normalizedEmail.toUpperCase();
+      fallbackStudentProfile = await Student.findOne({
         $or: [
           { email: normalizedEmail },
-          { rollNumber: new RegExp(`^${safeSearch}$`, 'i') },
-          { registrationId: new RegExp(`^${safeSearch}$`, 'i') },
+          { rollNumber: normalizedUpper },
+          { registrationId: normalizedUpper },
         ],
       });
-      if (studentProfile) {
-        user = await User.findOne({
-          $or: [{ studentId: studentProfile._id }, { email: studentProfile.email }],
-        });
+      if (fallbackStudentProfile) {
+        const userOrConditions = [{ studentId: fallbackStudentProfile._id }];
+        if (fallbackStudentProfile.email) {
+          userOrConditions.push({ email: fallbackStudentProfile.email });
+        }
+        user = await User.findOne({ $or: userOrConditions });
         if (!user) {
+          // Verify default password before lazily provisioning a missing User document
+          if (password !== 'student123') {
+            return res.status(401).json({
+              success: false,
+              message: 'Invalid password. The password you entered is incorrect.',
+            });
+          }
           user = new User({
-            email: studentProfile.email || normalizedEmail,
+            email: fallbackStudentProfile.email || normalizedEmail,
             password: 'student123',
-            name: studentProfile.name,
+            name: fallbackStudentProfile.name,
             role: 'student',
-            studentId: studentProfile._id,
+            studentId: fallbackStudentProfile._id,
           });
           await user.save();
         }
-        if (!studentProfile.userId) {
-          studentProfile.userId = user._id;
-          await studentProfile.save();
+        if (!fallbackStudentProfile.userId) {
+          fallbackStudentProfile.userId = user._id;
+          await fallbackStudentProfile.save();
         }
       }
     }
@@ -136,14 +145,14 @@ router.post('/login', async (req, res) => {
     }
 
     // Student Login: Fetch or ensure linked student profile
-    let studentProfile = null;
-    if (user.studentId) {
-      studentProfile = await Student.findById(user.studentId);
+    let studentProfile = fallbackStudentProfile ? fallbackStudentProfile.toObject() : null;
+    if (!studentProfile && user.studentId) {
+      studentProfile = await Student.findById(user.studentId).lean();
     }
     if (!studentProfile) {
       studentProfile = await Student.findOne({
         $or: [{ userId: user._id }, { email: user.email }],
-      });
+      }).lean();
       if (studentProfile && !user.studentId) {
         user.studentId = studentProfile._id;
         await user.save();
@@ -189,12 +198,12 @@ router.get('/me', protect, async (req, res) => {
     if (user.role === 'student') {
       let student = null;
       if (user.studentId) {
-        student = await Student.findById(user.studentId);
+        student = await Student.findById(user.studentId).lean();
       }
       if (!student) {
         student = await Student.findOne({
           $or: [{ userId: user._id }, { email: user.email }],
-        });
+        }).lean();
       }
       if (student) {
         extra = {
@@ -235,7 +244,7 @@ const handleChangePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
       return res.status(400).json({
         success: false,
         message: 'Current password and new password are required',

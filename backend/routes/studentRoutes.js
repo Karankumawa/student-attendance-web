@@ -31,7 +31,7 @@ router.get('/', async (req, res) => {
       filter.department = department;
     }
 
-    if (search && search.trim() !== '') {
+    if (search && typeof search === 'string' && search.trim() !== '') {
       const searchRegex = new RegExp(escapeRegex(search.trim()), 'i');
       filter.$or = [
         { name: searchRegex },
@@ -120,9 +120,13 @@ router.post('/', async (req, res) => {
       address,
     } = req.body;
 
-    const cleanFirst = (firstName || (name ? name.split(' ')[0] : '')).trim();
-    const cleanLast = (lastName || (name ? name.split(' ').slice(1).join(' ') : '')).trim();
-    const fullName = `${cleanFirst} ${cleanLast}`.trim() || (name ? name.trim() : '');
+    const cleanFirst = typeof firstName === 'string'
+      ? firstName.trim()
+      : (typeof name === 'string' ? name.trim().split(/\s+/)[0] || '' : '');
+    const cleanLast = typeof lastName === 'string'
+      ? lastName.trim()
+      : (typeof name === 'string' ? name.trim().split(/\s+/).slice(1).join(' ') : '');
+    const fullName = `${cleanFirst} ${cleanLast}`.trim() || (typeof name === 'string' ? name.trim() : '');
 
     if (!cleanFirst && !fullName) {
       return res.status(400).json({
@@ -131,7 +135,7 @@ router.post('/', async (req, res) => {
       });
     }
 
-    if (!rollNumber) {
+    if (typeof rollNumber !== 'string' || !rollNumber.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Roll number is required',
@@ -139,7 +143,7 @@ router.post('/', async (req, res) => {
     }
 
     const trimmedRoll = rollNumber.trim().toUpperCase();
-    const studentEmail = email
+    const studentEmail = typeof email === 'string' && email.trim()
       ? email.trim().toLowerCase()
       : `${trimmedRoll.toLowerCase().replace(/[^a-z0-9]/g, '')}@snitn.edu`;
 
@@ -152,8 +156,8 @@ router.post('/', async (req, res) => {
 
     // Default password: student's first name + birth year
     let studentPassword;
-    if (password && password.trim()) {
-      if (password.trim().length < 6) {
+    if (password !== undefined && password !== null && String(password).trim()) {
+      if (typeof password !== 'string' || password.trim().length < 6) {
         return res.status(400).json({
           success: false,
           message: 'Password must be at least 6 characters long',
@@ -168,8 +172,13 @@ router.post('/', async (req, res) => {
       studentPassword = 'student123';
     }
 
-    // 1. Check if rollNumber already exists
-    const existingStudent = await Student.findOne({ rollNumber: trimmedRoll });
+    // Check rollNumber and email conflicts concurrently
+    const [existingStudent, existingStudentEmail, existingUser] = await Promise.all([
+      Student.findOne({ rollNumber: trimmedRoll }).select('_id').lean(),
+      Student.findOne({ email: studentEmail }).select('_id').lean(),
+      User.findOne({ email: studentEmail }).select('_id').lean(),
+    ]);
+
     if (existingStudent) {
       return res.status(400).json({
         success: false,
@@ -177,11 +186,6 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // 2. Check if email already exists in Student profiles or User accounts
-    const [existingStudentEmail, existingUser] = await Promise.all([
-      Student.findOne({ email: studentEmail }),
-      User.findOne({ email: studentEmail }),
-    ]);
     if (existingStudentEmail || existingUser) {
       return res.status(400).json({
         success: false,
@@ -192,15 +196,15 @@ router.post('/', async (req, res) => {
     // Generate unique Registration ID
     const registrationId = `STU-${trimmedRoll.replace(/[^A-Za-z0-9]/g, '')}`;
 
-    // 3. Pre-link Student profile and User login account, and save in parallel
+    // Pre-link Student profile and User login account, and save in parallel
     const student = new Student({
       name: fullName,
       firstName: cleanFirst,
       lastName: cleanLast,
       dob: dob ? String(dob).trim() : '',
       rollNumber: trimmedRoll,
-      department: department ? department.trim() : 'Computer Science & Engineering',
-      semester: semester ? semester.trim() : 'Semester 1',
+      department: typeof department === 'string' && department.trim() ? department.trim() : 'Computer Science & Engineering',
+      semester: typeof semester === 'string' && semester.trim() ? semester.trim() : 'Semester 1',
       email: studentEmail,
       registrationId,
       phone: phone ? String(phone).trim() : '',
@@ -299,10 +303,16 @@ router.put('/:id', async (req, res) => {
     const prevEmail = student.email;
     const prevPhone = student.phone;
 
-    if (rollNumber) {
+    if (rollNumber !== undefined) {
+      if (typeof rollNumber !== 'string' || !rollNumber.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Roll number cannot be empty',
+        });
+      }
       const trimmedRoll = rollNumber.trim().toUpperCase();
       if (trimmedRoll !== student.rollNumber) {
-        const duplicate = await Student.findOne({ rollNumber: trimmedRoll });
+        const duplicate = await Student.findOne({ rollNumber: trimmedRoll }).select('_id').lean();
         if (duplicate) {
           return res.status(400).json({
             success: false,
@@ -314,42 +324,42 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    if (dob !== undefined) student.dob = String(dob).trim();
-    if (phone !== undefined) student.phone = String(phone).trim();
-    if (guardianName !== undefined) student.guardianName = String(guardianName).trim();
-    if (guardianPhone !== undefined) student.guardianPhone = String(guardianPhone).trim();
-    if (gender !== undefined) student.gender = String(gender).trim();
-    if (bloodGroup !== undefined) student.bloodGroup = String(bloodGroup).trim();
-    if (address !== undefined) student.address = String(address).trim();
+    if (dob !== undefined) student.dob = String(dob ?? '').trim();
+    if (phone !== undefined) student.phone = String(phone ?? '').trim();
+    if (guardianName !== undefined) student.guardianName = String(guardianName ?? '').trim();
+    if (guardianPhone !== undefined) student.guardianPhone = String(guardianPhone ?? '').trim();
+    if (gender !== undefined) student.gender = String(gender ?? '').trim();
+    if (bloodGroup !== undefined) student.bloodGroup = String(bloodGroup ?? '').trim();
+    if (address !== undefined) student.address = String(address ?? '').trim();
 
     // Synchronize name, firstName, and lastName reliably
-    if (name && firstName === undefined && lastName === undefined) {
+    if (typeof name === 'string' && name.trim() && firstName === undefined && lastName === undefined) {
       student.name = name.trim();
-      const parts = student.name.split(' ');
+      const parts = student.name.split(/\s+/);
       student.firstName = parts[0] || '';
       student.lastName = parts.slice(1).join(' ') || '';
     } else {
-      if (firstName !== undefined) student.firstName = firstName.trim();
-      if (lastName !== undefined) student.lastName = lastName.trim();
+      if (typeof firstName === 'string') student.firstName = firstName.trim();
+      if (typeof lastName === 'string') student.lastName = lastName.trim();
       if (student.firstName || student.lastName) {
         student.name = `${student.firstName || ''} ${student.lastName || ''}`.trim();
-      } else if (name) {
+      } else if (typeof name === 'string' && name.trim()) {
         student.name = name.trim();
-        const parts = student.name.split(' ');
+        const parts = student.name.split(/\s+/);
         student.firstName = parts[0] || '';
         student.lastName = parts.slice(1).join(' ') || '';
       }
     }
 
-    if (department) student.department = department.trim();
-    if (semester) student.semester = semester.trim();
+    if (typeof department === 'string' && department.trim()) student.department = department.trim();
+    if (typeof semester === 'string' && semester.trim()) student.semester = semester.trim();
 
-    if (email) {
+    if (typeof email === 'string' && email.trim()) {
       const newEmail = email.trim().toLowerCase();
       if (newEmail !== student.email) {
         const [duplicateStudent, duplicateUser] = await Promise.all([
-          Student.findOne({ _id: { $ne: student._id }, email: newEmail }),
-          User.findOne({ email: newEmail }),
+          Student.findOne({ _id: { $ne: student._id }, email: newEmail }).select('_id').lean(),
+          User.findOne({ email: newEmail }).select('studentId').lean(),
         ]);
         if (
           duplicateStudent ||
@@ -364,18 +374,46 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    if (password && password.trim() && password.trim().length < 6) {
+    const hasPasswordUpdate = password !== undefined && password !== null && String(password).trim() !== '';
+    if (hasPasswordUpdate && (typeof password !== 'string' || password.trim().length < 6)) {
       return res.status(400).json({
         success: false,
         message: 'Password must be at least 6 characters long',
       });
     }
 
-    await student.save();
+    // Look up or prepare User account before saving student so userId links in one write
+    const userQueryConditions = [{ studentId: student._id }];
+    if (student.userId) userQueryConditions.push({ _id: student.userId });
+    if (student.email) userQueryConditions.push({ email: student.email });
 
-    const syncTasks = [];
+    let studentUser = await User.findOne({ $or: userQueryConditions });
+    if (studentUser) {
+      studentUser.name = student.name;
+      if (student.email) studentUser.email = student.email;
+      if (hasPasswordUpdate) {
+        studentUser.password = password.trim();
+      }
+      if (!student.userId || student.userId.toString() !== studentUser._id.toString()) {
+        student.userId = studentUser._id;
+      }
+    } else if (student.email) {
+      studentUser = new User({
+        email: student.email,
+        password: hasPasswordUpdate ? password.trim() : 'student123',
+        name: student.name,
+        role: 'student',
+        studentId: student._id,
+      });
+      student.userId = studentUser._id;
+    }
+
+    const syncTasks = [student.save()];
+    if (studentUser) {
+      syncTasks.push(studentUser.save());
+    }
+
     if (student.name !== prevName || student.rollNumber !== prevRoll) {
-      // Synchronize student's updated name & roll number across existing attendance records
       syncTasks.push(
         Attendance.updateMany(
           { 'records.studentId': student._id },
@@ -398,7 +436,6 @@ router.put('/:id', async (req, res) => {
       student.email !== prevEmail ||
       student.phone !== prevPhone
     ) {
-      // Synchronize student's updated details across their submitted queries
       syncTasks.push(
         StudentQuery.updateMany(
           { studentId: student._id },
@@ -416,38 +453,7 @@ router.put('/:id', async (req, res) => {
       );
     }
 
-    if (syncTasks.length > 0) {
-      await Promise.all(syncTasks);
-    }
-
-    // Update associated User account if exists
-    let studentUser = await User.findOne({
-      $or: [{ studentId: student._id }, { _id: student.userId }, { email: student.email }],
-    });
-    if (studentUser) {
-      studentUser.name = student.name;
-      if (student.email) studentUser.email = student.email;
-      if (password && password.trim().length >= 6) {
-        studentUser.password = password.trim();
-      }
-      await studentUser.save();
-      if (!student.userId || student.userId.toString() !== studentUser._id.toString()) {
-        student.userId = studentUser._id;
-        await student.save();
-      }
-    } else if (student.email) {
-      // Create user account if missing
-      studentUser = new User({
-        email: student.email,
-        password: password && password.trim() ? password.trim() : 'student123',
-        name: student.name,
-        role: 'student',
-        studentId: student._id,
-      });
-      await studentUser.save();
-      student.userId = studentUser._id;
-      await student.save();
-    }
+    await Promise.all(syncTasks);
 
     return res.status(200).json({
       success: true,

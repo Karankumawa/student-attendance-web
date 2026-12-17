@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   MessageSquare,
   Search,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import ConfirmModal from '../components/ConfirmModal';
+import { getLocalDateString } from '../utils/dateUtils';
 
 const SEMESTERS = [
   'Semester 1',
@@ -43,6 +44,246 @@ const DEPARTMENTS = [
   'Electrical Engineering',
   'Civil Engineering',
 ];
+
+const formatQueryDate = (isoString) => {
+  if (!isoString) return '';
+  try {
+    const d = new Date(isoString);
+    return d.toLocaleDateString('en-US', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return isoString;
+  }
+};
+
+const QueryCard = React.memo(({
+  query,
+  replyDraft,
+  isSavingReply,
+  isStatusUpdating,
+  onDraftChange,
+  onSaveReply,
+  onStatusChange,
+  onOpenEditStudent,
+  onDeleteQuery,
+}) => {
+  const isPending = query.status === 'Pending';
+  const isReviewed = query.status === 'Reviewed';
+  const isResolved = query.status === 'Resolved';
+
+  return (
+    <div
+      className={`bg-white rounded-3xl border transition-all shadow-xs overflow-hidden ${
+        isPending
+          ? 'border-amber-200 ring-1 ring-amber-100 hover:border-amber-300'
+          : isReviewed
+          ? 'border-indigo-200 ring-1 ring-indigo-50 hover:border-indigo-300'
+          : 'border-slate-200/80 hover:border-slate-300'
+      }`}
+    >
+      <div className="p-5 sm:p-6 space-y-4">
+        {/* Top Header: Student Info & Badges */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-extrabold text-base flex items-center justify-center shrink-0 shadow-md shadow-indigo-100">
+              {query.studentName?.charAt(0)?.toUpperCase() || 'S'}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-bold text-slate-900">{query.studentName}</h3>
+                <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold border border-slate-200">
+                  {query.rollNumber}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {query.department} • <span className="font-semibold text-slate-600">{query.semester}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 self-start sm:self-auto">
+            <span className="text-[11px] text-slate-400 flex items-center gap-1 font-medium">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>{formatQueryDate(query.createdAt)}</span>
+            </span>
+
+            {/* Status Badge */}
+            <span
+              className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold border ${
+                isPending
+                  ? 'bg-amber-50 text-amber-700 border-amber-300/80'
+                  : isReviewed
+                  ? 'bg-indigo-50 text-indigo-700 border-indigo-300/80'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-300/80'
+              }`}
+            >
+              {isPending && <Clock className="w-3 h-3 text-amber-600" />}
+              {isReviewed && <Eye className="w-3 h-3 text-indigo-600" />}
+              {isResolved && <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
+              <span>{query.status}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Student Contact Bar */}
+        <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50/80 px-3.5 py-2 rounded-xl border border-slate-100">
+          <span className="flex items-center gap-1.5">
+            <Mail className="w-3.5 h-3.5 text-indigo-500" />
+            <a href={`mailto:${query.email}`} className="hover:underline font-medium text-slate-700">
+              {query.email || 'No email registered'}
+            </a>
+          </span>
+          {query.phone && (
+            <span className="flex items-center gap-1.5">
+              <Phone className="w-3.5 h-3.5 text-emerald-500" />
+              <a href={`tel:${query.phone}`} className="hover:underline font-mono font-medium text-slate-700">
+                {query.phone}
+              </a>
+            </span>
+          )}
+        </div>
+
+        {/* Query Core Details: Field to change, Requested Change, Reason */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {/* What to change */}
+          <div className="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-100/80 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider flex items-center gap-1.5">
+                <Edit2 className="w-3 h-3 text-indigo-600" />
+                <span>Field: {query.fieldToChange}</span>
+              </span>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800">
+                Requested Change
+              </span>
+            </div>
+            <p className="text-sm font-bold text-slate-900 bg-white p-2.5 rounded-xl border border-indigo-100">
+              {query.requestedChange}
+            </p>
+          </div>
+
+          {/* Why to change (Reason) */}
+          <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-100/80 space-y-1.5">
+            <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
+              <AlertCircle className="w-3 h-3 text-amber-600" />
+              <span>Reason for Request</span>
+            </span>
+            <p className="text-sm font-medium text-slate-800 bg-white p-2.5 rounded-xl border border-amber-100 leading-relaxed">
+              {query.reason}
+            </p>
+          </div>
+        </div>
+
+        {/* Optional message if provided */}
+        {query.message && (
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs text-slate-600">
+            <span className="font-bold text-slate-700 mr-1.5">Additional Note from Student:</span>
+            <span>{query.message}</span>
+          </div>
+        )}
+
+        {/* Admin Reply / Status Note Box */}
+        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+              <MessageSquare className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Admin Response Note (Visible to Student)</span>
+            </span>
+            {query.adminResponse && (
+              <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                Note Saved
+              </span>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder="Type a confirmation or response note for the student..."
+              value={replyDraft !== undefined ? replyDraft : query.adminResponse || ''}
+              onChange={(e) => onDraftChange(query._id, e.target.value)}
+              className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+            />
+            <button
+              onClick={() => onSaveReply(query._id)}
+              disabled={isSavingReply || replyDraft === undefined}
+              className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 shadow-xs"
+            >
+              <Send className="w-3 h-3" />
+              <span>{isSavingReply ? 'Saving...' : 'Send Note'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Admin Actions Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          {/* Quick status updates */}
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider hidden sm:inline">
+              Update Status:
+            </span>
+
+            {query.status !== 'Reviewed' && (
+              <button
+                onClick={() => onStatusChange(query._id, 'Reviewed')}
+                disabled={isStatusUpdating}
+                className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all border border-indigo-200/80 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <Eye className="w-3 h-3" />
+                <span>Mark Reviewed</span>
+              </button>
+            )}
+
+            {query.status !== 'Resolved' && (
+              <button
+                onClick={() => onStatusChange(query._id, 'Resolved')}
+                disabled={isStatusUpdating}
+                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition-all border border-emerald-200/80 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <Check className="w-3 h-3" />
+                <span>Mark Resolved</span>
+              </button>
+            )}
+
+            {query.status !== 'Pending' && (
+              <button
+                onClick={() => onStatusChange(query._id, 'Pending')}
+                disabled={isStatusUpdating}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all border border-slate-200 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <Clock className="w-3 h-3" />
+                <span>Mark Pending</span>
+              </button>
+            )}
+          </div>
+
+          {/* Right action buttons: Edit Student Profile & Delete Message */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => onOpenEditStudent(query)}
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center gap-2 shadow-xs cursor-pointer active:scale-95"
+              title="Directly edit and update this student's profile details"
+            >
+              <Edit2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Edit Student Profile</span>
+            </button>
+
+            <button
+              onClick={() => onDeleteQuery(query)}
+              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 transition-all cursor-pointer active:scale-95"
+              title="Delete query message"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 export const StudentQueriesView = ({ showToast, setActiveView }) => {
   const [queries, setQueries] = useState([]);
@@ -95,9 +336,11 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
   });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState('');
+  const fetchRequestIdRef = useRef(0);
 
   // Fetch queries
   const fetchQueries = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     try {
       setLoading(true);
       const params = {};
@@ -115,17 +358,25 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
       }
 
       const res = await axiosClient.get('/student-queries', { params });
+      if (requestId !== fetchRequestIdRef.current) return;
       if (res.data.success) {
         setQueries(res.data.data || []);
+        setReplyDrafts({});
         if (res.data.stats) {
           setStats(res.data.stats);
+          window.dispatchEvent(
+            new CustomEvent('queries:updated', { detail: { pending: res.data.stats.pending } })
+          );
         }
       }
     } catch (err) {
+      if (requestId !== fetchRequestIdRef.current) return;
       console.error('Error fetching student queries:', err);
       showToast?.({ message: 'Failed to load student queries', type: 'error' });
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedStatus, selectedDepartment, selectedSemester, debouncedSearch, showToast]);
 
@@ -133,8 +384,12 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
     fetchQueries();
   }, [fetchQueries]);
 
+  const handleDraftChange = useCallback((queryId, value) => {
+    setReplyDrafts((prev) => ({ ...prev, [queryId]: value }));
+  }, []);
+
   // Update query status
-  const handleStatusChange = async (queryId, newStatus) => {
+  const handleStatusChange = useCallback(async (queryId, newStatus) => {
     try {
       setStatusUpdatingId(queryId);
       const res = await axiosClient.patch(`/student-queries/${queryId}/status`, {
@@ -149,11 +404,13 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
           message: `Query marked as ${newStatus} successfully!`,
           type: 'success',
         });
-        window.dispatchEvent(new Event('queries:updated'));
-        // Refresh counts via lightweight stats endpoint
-        const allRes = await axiosClient.get('/student-queries/stats');
-        if (allRes.data.stats) {
-          setStats(allRes.data.stats);
+        if (res.data.stats) {
+          setStats(res.data.stats);
+          window.dispatchEvent(
+            new CustomEvent('queries:updated', { detail: { pending: res.data.stats.pending } })
+          );
+        } else {
+          window.dispatchEvent(new Event('queries:updated'));
         }
       }
     } catch (err) {
@@ -165,25 +422,30 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
     } finally {
       setStatusUpdatingId(null);
     }
-  };
+  }, [showToast]);
 
   // Save Admin Note / Reply to Student
-  const handleSaveAdminReply = async (queryId) => {
+  const handleSaveAdminReply = useCallback(async (queryId) => {
     const draftText = replyDrafts[queryId];
     if (draftText === undefined) return;
 
     try {
       setSavingReplyId(queryId);
+      const trimmed = draftText.trim();
       const res = await axiosClient.patch(`/student-queries/${queryId}/status`, {
-        adminResponse: draftText.trim(),
+        adminResponse: trimmed,
       });
 
       if (res.data.success) {
         setQueries((prev) =>
-          prev.map((q) => (q._id === queryId ? { ...q, adminResponse: draftText.trim() } : q))
+          prev.map((q) => (q._id === queryId ? { ...q, adminResponse: trimmed } : q))
         );
+        setReplyDrafts((prev) => {
+          const next = { ...prev };
+          delete next[queryId];
+          return next;
+        });
         showToast?.({ message: 'Reply note sent to student successfully!', type: 'success' });
-        window.dispatchEvent(new Event('queries:updated'));
       }
     } catch (err) {
       console.error('Error saving admin reply:', err);
@@ -194,7 +456,7 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
     } finally {
       setSavingReplyId(null);
     }
-  };
+  }, [replyDrafts, showToast]);
 
   // Delete query
   const handleDeleteQuery = async () => {
@@ -206,11 +468,13 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
         setQueries((prev) => prev.filter((q) => q._id !== queryToDelete._id));
         showToast?.({ message: 'Query message deleted from database!', type: 'success' });
         setQueryToDelete(null);
-        window.dispatchEvent(new Event('queries:updated'));
-        // Refresh stats
-        const allRes = await axiosClient.get('/student-queries');
-        if (allRes.data.stats) {
-          setStats(allRes.data.stats);
+        if (res.data.stats) {
+          setStats(res.data.stats);
+          window.dispatchEvent(
+            new CustomEvent('queries:updated', { detail: { pending: res.data.stats.pending } })
+          );
+        } else {
+          window.dispatchEvent(new Event('queries:updated'));
         }
       }
     } catch (err) {
@@ -225,7 +489,7 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
   };
 
   // Open Quick Edit Student Profile modal
-  const handleOpenEditStudent = async (query) => {
+  const handleOpenEditStudent = useCallback(async (query) => {
     setEditError('');
     setEditModalQuery(query);
 
@@ -297,7 +561,7 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
       guardianPhone: studentData.guardianPhone || '',
       password: '',
     });
-  };
+  }, [showToast]);
 
   // Save updated student profile details
   const handleSaveStudentProfile = async (e) => {
@@ -310,19 +574,19 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
       const res = await axiosClient.put(`/students/${editModalStudent._id}`, editFormData);
 
       if (res.data.success) {
+        if (editModalQuery?._id && editModalQuery.status !== 'Resolved') {
+          await axiosClient.patch(`/student-queries/${editModalQuery._id}/status`, {
+            status: 'Resolved',
+          });
+        }
+
         showToast?.({
-          message: `Student profile updated successfully in database!`,
+          message: 'Student profile updated and query resolved successfully!',
           type: 'success',
         });
 
-        // Automatically mark the query as Resolved if desired
-        if (editModalQuery?._id && editModalQuery.status !== 'Resolved') {
-          await handleStatusChange(editModalQuery._id, 'Resolved');
-        }
-
         setEditModalStudent(null);
         setEditModalQuery(null);
-        window.dispatchEvent(new Event('queries:updated'));
         fetchQueries();
       }
     } catch (err) {
@@ -378,29 +642,13 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
     link.href = downloadUrl;
     link.setAttribute(
       'download',
-      `student_queries_${new Date().toISOString().split('T')[0]}.csv`
+      `student_queries_${getLocalDateString()}.csv`
     );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     window.URL.revokeObjectURL(downloadUrl);
     showToast?.({ message: 'Student queries exported to CSV successfully!', type: 'success' });
-  };
-
-  const formatDate = (isoString) => {
-    if (!isoString) return '';
-    try {
-      const d = new Date(isoString);
-      return d.toLocaleDateString('en-US', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return isoString;
-    }
   };
 
   return (
@@ -583,228 +831,20 @@ export const StudentQueriesView = ({ showToast, setActiveView }) => {
         </div>
       ) : (
         <div className="space-y-4">
-          {queries.map((query) => {
-            const isPending = query.status === 'Pending';
-            const isReviewed = query.status === 'Reviewed';
-            const isResolved = query.status === 'Resolved';
-
-            return (
-              <div
-                key={query._id}
-                className={`bg-white rounded-3xl border transition-all shadow-xs overflow-hidden ${
-                  isPending
-                    ? 'border-amber-200 ring-1 ring-amber-100 hover:border-amber-300'
-                    : isReviewed
-                    ? 'border-indigo-200 ring-1 ring-indigo-50 hover:border-indigo-300'
-                    : 'border-slate-200/80 hover:border-slate-300'
-                }`}
-              >
-                <div className="p-5 sm:p-6 space-y-4">
-                  {/* Top Header: Student Info & Badges */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-extrabold text-base flex items-center justify-center shrink-0 shadow-md shadow-indigo-100">
-                        {query.studentName?.charAt(0)?.toUpperCase() || 'S'}
-                      </div>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-slate-900">{query.studentName}</h3>
-                          <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold border border-slate-200">
-                            {query.rollNumber}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          {query.department} • <span className="font-semibold text-slate-600">{query.semester}</span>
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 self-start sm:self-auto">
-                      <span className="text-[11px] text-slate-400 flex items-center gap-1 font-medium">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{formatDate(query.createdAt)}</span>
-                      </span>
-
-                      {/* Status Badge */}
-                      <span
-                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold border ${
-                          isPending
-                            ? 'bg-amber-50 text-amber-700 border-amber-300/80'
-                            : isReviewed
-                            ? 'bg-indigo-50 text-indigo-700 border-indigo-300/80'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-300/80'
-                        }`}
-                      >
-                        {isPending && <Clock className="w-3 h-3 text-amber-600" />}
-                        {isReviewed && <Eye className="w-3 h-3 text-indigo-600" />}
-                        {isResolved && <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
-                        <span>{query.status}</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Student Contact Bar */}
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50/80 px-3.5 py-2 rounded-xl border border-slate-100">
-                    <span className="flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-indigo-500" />
-                      <a href={`mailto:${query.email}`} className="hover:underline font-medium text-slate-700">
-                        {query.email || 'No email registered'}
-                      </a>
-                    </span>
-                    {query.phone && (
-                      <span className="flex items-center gap-1.5">
-                        <Phone className="w-3.5 h-3.5 text-emerald-500" />
-                        <a href={`tel:${query.phone}`} className="hover:underline font-mono font-medium text-slate-700">
-                          {query.phone}
-                        </a>
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Query Core Details: Field to change, Requested Change, Reason */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                    {/* What to change */}
-                    <div className="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-100/80 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider flex items-center gap-1.5">
-                          <Edit2 className="w-3 h-3 text-indigo-600" />
-                          <span>Field: {query.fieldToChange}</span>
-                        </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800">
-                          Requested Change
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-slate-900 bg-white p-2.5 rounded-xl border border-indigo-100">
-                        {query.requestedChange}
-                      </p>
-                    </div>
-
-                    {/* Why to change (Reason) */}
-                    <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-100/80 space-y-1.5">
-                      <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1.5">
-                        <AlertCircle className="w-3 h-3 text-amber-600" />
-                        <span>Reason for Request</span>
-                      </span>
-                      <p className="text-sm font-medium text-slate-800 bg-white p-2.5 rounded-xl border border-amber-100 leading-relaxed">
-                        {query.reason}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Optional message if provided */}
-                  {query.message && (
-                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs text-slate-600">
-                      <span className="font-bold text-slate-700 mr-1.5">Additional Note from Student:</span>
-                      <span>{query.message}</span>
-                    </div>
-                  )}
-
-                  {/* Admin Reply / Status Note Box */}
-                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <MessageSquare className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Admin Response Note (Visible to Student)</span>
-                      </span>
-                      {query.adminResponse && (
-                        <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                          Note Saved
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Type a confirmation or response note for the student..."
-                        value={
-                          replyDrafts[query._id] !== undefined
-                            ? replyDrafts[query._id]
-                            : query.adminResponse || ''
-                        }
-                        onChange={(e) =>
-                          setReplyDrafts({ ...replyDrafts, [query._id]: e.target.value })
-                        }
-                        className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
-                      />
-                      <button
-                        onClick={() => handleSaveAdminReply(query._id)}
-                        disabled={savingReplyId === query._id}
-                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 shadow-xs"
-                      >
-                        <Send className="w-3 h-3" />
-                        <span>{savingReplyId === query._id ? 'Saving...' : 'Send Note'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Admin Actions Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-                    {/* Quick status updates */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider hidden sm:inline">
-                        Update Status:
-                      </span>
-
-                      {query.status !== 'Reviewed' && (
-                        <button
-                          onClick={() => handleStatusChange(query._id, 'Reviewed')}
-                          disabled={statusUpdatingId === query._id}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all border border-indigo-200/80 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>Mark Reviewed</span>
-                        </button>
-                      )}
-
-                      {query.status !== 'Resolved' && (
-                        <button
-                          onClick={() => handleStatusChange(query._id, 'Resolved')}
-                          disabled={statusUpdatingId === query._id}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition-all border border-emerald-200/80 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-                        >
-                          <Check className="w-3 h-3" />
-                          <span>Mark Resolved</span>
-                        </button>
-                      )}
-
-                      {query.status !== 'Pending' && (
-                        <button
-                          onClick={() => handleStatusChange(query._id, 'Pending')}
-                          disabled={statusUpdatingId === query._id}
-                          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all border border-slate-200 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-                        >
-                          <Clock className="w-3 h-3" />
-                          <span>Mark Pending</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Right action buttons: Edit Student Profile & Delete Message */}
-                    <div className="flex items-center gap-2">
-                      {/* Direct Edit Student Profile Button */}
-                      <button
-                        onClick={() => handleOpenEditStudent(query)}
-                        className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center gap-2 shadow-xs cursor-pointer active:scale-95"
-                        title="Directly edit and update this student's profile details"
-                      >
-                        <Edit2 className="w-3.5 h-3.5 text-indigo-400" />
-                        <span>Edit Student Profile</span>
-                      </button>
-
-                      {/* Delete Message Button */}
-                      <button
-                        onClick={() => setQueryToDelete(query)}
-                        className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 transition-all cursor-pointer active:scale-95"
-                        title="Delete query message"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {queries.map((query) => (
+            <QueryCard
+              key={query._id}
+              query={query}
+              replyDraft={replyDrafts[query._id]}
+              isSavingReply={savingReplyId === query._id}
+              isStatusUpdating={statusUpdatingId === query._id}
+              onDraftChange={handleDraftChange}
+              onSaveReply={handleSaveAdminReply}
+              onStatusChange={handleStatusChange}
+              onOpenEditStudent={handleOpenEditStudent}
+              onDeleteQuery={setQueryToDelete}
+            />
+          ))}
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, useDeferredValue } from 'react';
 import {
   Save,
   CheckCheck,
@@ -39,7 +39,86 @@ const SEMESTERS = [
   'Semester 8',
 ];
 
-export const AttendanceView = ({ initialSession, showToast, setActiveView }) => {
+const getRecordStudentId = (rec) => String(rec?.studentId?._id || rec?.studentId || '');
+
+const AttendanceRosterRow = React.memo(({ student, index, isPresent, onSetStatus }) => {
+  const initial = student.name ? student.name.charAt(0).toUpperCase() : '?';
+
+  return (
+    <tr
+      className={`hover:bg-slate-50/70 transition-colors ${
+        !isPresent ? 'bg-rose-50/20' : ''
+      }`}
+    >
+      <td className="py-3.5 px-6 text-xs text-slate-400 font-medium">
+        {index + 1}
+      </td>
+      <td className="py-3.5 px-6 font-mono font-bold text-xs text-slate-900">
+        {student.rollNumber}
+      </td>
+      <td className="py-3.5 px-6">
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+            {initial}
+          </div>
+          <div className="font-bold text-slate-800">{student.name}</div>
+        </div>
+      </td>
+      <td className="py-3.5 px-6 text-xs text-slate-500">
+        {student.department}
+      </td>
+      <td className="py-3.5 px-6 text-center">
+        <span
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+            isPresent
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-rose-50 text-rose-800 border border-rose-200'
+          }`}
+        >
+          {isPresent ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span>Present</span>
+            </>
+          ) : (
+            <>
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              <span>Absent</span>
+            </>
+          )}
+        </span>
+      </td>
+      <td className="py-3.5 px-6 text-right">
+        <div className="inline-flex rounded-xl p-1 bg-slate-100 border border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => onSetStatus(student._id, 'Present')}
+            className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              isPresent
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-emerald-700'
+            }`}
+          >
+            Present
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetStatus(student._id, 'Absent')}
+            className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              !isPresent
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-rose-700'
+            }`}
+          >
+            Absent
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
+
+export const AttendanceView = ({ initialSession, onSessionConsumed, showToast, setActiveView }) => {
   const [activeTab, setActiveTab] = useState('take'); // 'take' or 'summary'
 
   // Dynamic Subjects from MongoDB database
@@ -52,7 +131,7 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
   const [semester, setSemester] = useState(initialSession?.semester || 'Semester 1');
   const [subject, setSubject] = useState(initialSession?.subject || '');
   const [customSubject, setCustomSubject] = useState('');
-  const effectiveSubject = customSubject.trim() || subject;
+  const effectiveSubject = subject === 'Other' ? customSubject.trim() : subject;
 
   // Attendance Roster State
   const [students, setStudents] = useState([]);
@@ -74,19 +153,25 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
 
   // Past Sessions History & Delete Confirmation
   const [sessionsHistory, setSessionsHistory] = useState([]);
+  const [totalSessionsCount, setTotalSessionsCount] = useState(0);
   const [sessionToDelete, setSessionToDelete] = useState(null);
+
+  const deferredRosterSearch = useDeferredValue(rosterSearch);
+  const deferredSummarySearch = useDeferredValue(summarySearch);
+  const deferredHistorySearch = useDeferredValue(historySearch);
 
   // Load Session Inspection & In-Place Editing Modal State
   const [sessionDetailsModal, setSessionDetailsModal] = useState(null);
   const [modalRecords, setModalRecords] = useState({}); // { [studentId]: 'Present' | 'Absent' }
   const [modalSearch, setModalSearch] = useState('');
+  const deferredModalSearch = useDeferredValue(modalSearch);
   const [modalSaving, setModalSaving] = useState(false);
 
   const openSessionDetails = (sess) => {
     setSessionDetailsModal(sess);
     const initialMap = {};
     (sess.records || []).forEach((r) => {
-      const sId = String(r.studentId?._id || r.studentId || '');
+      const sId = getRecordStudentId(r);
       if (sId) initialMap[sId] = r.status;
     });
     setModalRecords(initialMap);
@@ -98,9 +183,9 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
     try {
       setModalSaving(true);
       const updatedRecords = (sessionDetailsModal.records || []).map((r) => {
-        const sId = String(r.studentId?._id || r.studentId || '');
+        const sId = getRecordStudentId(r);
         return {
-          studentId: r.studentId,
+          studentId: sId,
           rollNumber: r.rollNumber,
           name: r.name,
           status: modalRecords[sId] === 'Present' ? 'Present' : 'Absent',
@@ -152,80 +237,115 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
     }
   };
 
-  // React to initialSession prop changes dynamically
-  useEffect(() => {
-    if (initialSession) {
-      if (initialSession.tab === 'summary') {
-        setActiveTab('summary');
-        return;
-      }
-      if (initialSession.date) setDate(initialSession.date);
-      if (initialSession.semester) setSemester(initialSession.semester);
-      if (initialSession.subject) setSubject(initialSession.subject);
-      setCustomSubject('');
-      setActiveTab('take');
-    }
-  }, [initialSession]);
-
-  // Load courses dynamically from database for chosen semester
-  const initialSessionRef = useRef(initialSession);
-  useEffect(() => {
-    initialSessionRef.current = initialSession;
-  }, [initialSession]);
-
+  const [coursesSemester, setCoursesSemester] = useState(null);
+  const pendingTargetSessionRef = useRef(
+    initialSession && initialSession.tab !== 'summary' ? initialSession : null
+  );
+  const coursesRequestIdRef = useRef(0);
   const rosterRequestIdRef = useRef(0);
+  const summaryRequestIdRef = useRef(0);
+  const historyRequestIdRef = useRef(0);
+  const semesterStudentsCacheRef = useRef(new Map());
+
+  const applySubjectSelection = useCallback((targetSubject, subjs) => {
+    if (!targetSubject) return;
+    if (subjs.includes(targetSubject)) {
+      setSubject(targetSubject);
+      setCustomSubject('');
+    } else {
+      setSubject('Other');
+      setCustomSubject(targetSubject);
+    }
+  }, []);
+
+  // React to initialSession prop changes dynamically and consume once
+  useEffect(() => {
+    if (!initialSession) return;
+    if (initialSession.tab === 'summary') {
+      setActiveTab('summary');
+      onSessionConsumed?.();
+      return;
+    }
+    const targetSem = initialSession.semester || semester;
+    pendingTargetSessionRef.current = {
+      semester: targetSem,
+      subject: initialSession.subject || '',
+    };
+    if (initialSession.date) setDate(initialSession.date);
+    if (initialSession.semester) setSemester(initialSession.semester);
+    if (coursesSemester === targetSem && initialSession.subject) {
+      applySubjectSelection(initialSession.subject, availableSubjects);
+      pendingTargetSessionRef.current = null;
+    }
+    setActiveTab('take');
+    onSessionConsumed?.();
+  }, [initialSession, coursesSemester, availableSubjects, semester, applySubjectSelection, onSessionConsumed]);
 
   const fetchSemesterCourses = useCallback(async () => {
+    const requestId = ++coursesRequestIdRef.current;
     try {
-      const res = await axiosClient.get(`/subjects?semester=${semester}`);
+      const res = await axiosClient.get('/subjects', { params: { semester } });
+      if (requestId !== coursesRequestIdRef.current) return;
       if (res.data.success && res.data.data) {
         const subjs = res.data.data.map((s) => s.name);
         setAvailableSubjects(subjs);
-        const initSess = initialSessionRef.current;
-        if (subjs.length > 0) {
+        const pending = pendingTargetSessionRef.current;
+
+        if (pending && pending.semester === semester && pending.subject) {
+          applySubjectSelection(pending.subject, subjs);
+          pendingTargetSessionRef.current = null;
+        } else if (subjs.length > 0) {
           setSubject((currentSubject) => {
+            if (currentSubject === 'Other') return currentSubject;
             if (!currentSubject || !subjs.includes(currentSubject)) {
-              if (initSess && initSess.semester === semester && subjs.includes(initSess.subject)) {
-                return initSess.subject;
-              }
               return subjs[0];
             }
             return currentSubject;
           });
-        } else if (!(initSess && initSess.semester === semester && initSess.subject)) {
-          setSubject('');
+        } else {
+          setSubject((currentSubject) => (currentSubject === 'Other' ? currentSubject : ''));
         }
       }
     } catch (err) {
       console.warn('Could not load subjects from database:', err);
+    } finally {
+      if (requestId === coursesRequestIdRef.current) {
+        setCoursesSemester(semester);
+      }
     }
-  }, [semester]);
+  }, [semester, applySubjectSelection]);
 
   useEffect(() => {
     fetchSemesterCourses();
   }, [fetchSemesterCourses]);
 
   const loadSessionAttendance = useCallback(async () => {
-    const activeSubject = customSubject.trim() || subject;
+    // Wait until courses for the active semester have resolved to avoid redundant/stale requests
+    if (coursesSemester !== semester) return;
+
+    const activeSubject = subject === 'Other' ? customSubject.trim() : subject;
     const requestId = ++rosterRequestIdRef.current;
+    const cachedStudents = semesterStudentsCacheRef.current.get(semester);
+
     try {
       setLoadingRoster(true);
-      // Fetch students and existing attendance session concurrently in parallel
       const [studentRes, attRes] = await Promise.all([
-        axiosClient.get(`/students?semester=${semester}`),
+        cachedStudents
+          ? Promise.resolve({ data: { data: cachedStudents } })
+          : axiosClient.get('/students', { params: { semester } }),
         activeSubject.trim()
-          ? axiosClient.get(
-              `/attendance?date=${date}&subject=${encodeURIComponent(
-                activeSubject
-              )}&semester=${semester}`
-            )
+          ? axiosClient.get('/attendance', {
+              params: { date, subject: activeSubject, semester },
+            })
           : Promise.resolve({ data: { data: null } }),
       ]);
 
-      // Ignore stale responses if a newer request has been issued
       if (requestId !== rosterRequestIdRef.current) return;
 
       const semesterStudents = studentRes.data.data || [];
+      if (!cachedStudents) {
+        semesterStudentsCacheRef.current.set(semester, semesterStudents);
+      }
       setStudents(semesterStudents);
 
       if (!activeSubject.trim()) {
@@ -243,12 +363,10 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
 
       if (existingRecord && !Array.isArray(existingRecord) && existingRecord.records && existingRecord.records.length > 0) {
         setIsSavedSession(true);
-        // Map saved statuses
         existingRecord.records.forEach((rec) => {
           initialMap[rec.studentId] = rec.status;
         });
 
-        // Any newly added students not in the saved record default to Absent
         semesterStudents.forEach((st) => {
           if (!initialMap[st._id]) {
             initialMap[st._id] = 'Absent';
@@ -256,7 +374,6 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
         });
       } else {
         setIsSavedSession(false);
-        // Fresh session: default all students to 'Absent' unless marked Present
         semesterStudents.forEach((st) => {
           initialMap[st._id] = 'Absent';
         });
@@ -272,7 +389,7 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
         setLoadingRoster(false);
       }
     }
-  }, [semester, customSubject, subject, date, showToast]);
+  }, [coursesSemester, semester, customSubject, subject, date, showToast]);
 
   // Load roster whenever date, semester, or subject changes
   useEffect(() => {
@@ -282,29 +399,43 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
   }, [activeTab, loadSessionAttendance]);
 
   const fetchSummary = useCallback(async () => {
+    const requestId = ++summaryRequestIdRef.current;
     try {
       setLoadingSummary(true);
-      const res = await axiosClient.get(`/attendance/summary?semester=${summarySemester}`);
+      const res = await axiosClient.get('/attendance/summary', {
+        params: { semester: summarySemester },
+      });
+      if (requestId !== summaryRequestIdRef.current) return;
       if (res.data.success) {
         setSummaryData(res.data.data || []);
       }
     } catch (err) {
+      if (requestId !== summaryRequestIdRef.current) return;
       console.error('Error fetching summary:', err);
     } finally {
-      setLoadingSummary(false);
+      if (requestId === summaryRequestIdRef.current) {
+        setLoadingSummary(false);
+      }
     }
   }, [summarySemester]);
 
   const fetchSessionsHistory = useCallback(async () => {
+    const requestId = ++historyRequestIdRef.current;
     try {
-      const res = await axiosClient.get('/attendance/history');
+      const res = await axiosClient.get('/attendance/history', {
+        params: { semester: summarySemester, limit: 100 },
+      });
+      if (requestId !== historyRequestIdRef.current) return;
       if (res.data.success) {
-        setSessionsHistory(res.data.data || []);
+        const list = res.data.data || [];
+        setSessionsHistory(list);
+        setTotalSessionsCount(res.data.totalCount ?? list.length);
       }
     } catch (err) {
+      if (requestId !== historyRequestIdRef.current) return;
       console.error('Error fetching history:', err);
     }
-  }, []);
+  }, [summarySemester]);
 
   // Load summary whenever switching to summary tab or changing summary filter
   useEffect(() => {
@@ -314,12 +445,15 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
     }
   }, [activeTab, fetchSummary, fetchSessionsHistory]);
 
-  const setStatus = (studentId, status) => {
-    setRecords((prev) => ({
-      ...prev,
-      [studentId]: status,
-    }));
-  };
+  const setStatus = useCallback((studentId, status) => {
+    setRecords((prev) => {
+      if (prev[studentId] === status) return prev;
+      return {
+        ...prev,
+        [studentId]: status,
+      };
+    });
+  }, []);
 
   const markAll = (status) => {
     const updated = {};
@@ -398,9 +532,17 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
   const confirmDeleteSession = async () => {
     if (!sessionToDelete) return;
     try {
-      const res = await axiosClient.delete(`/attendance/${sessionToDelete._id}`);
+      const deletedSession = sessionToDelete;
+      const res = await axiosClient.delete(`/attendance/${deletedSession._id}`);
       if (res.data.success) {
         showToast?.({ message: 'Attendance record deleted successfully', type: 'info' });
+        if (
+          deletedSession.date === date &&
+          deletedSession.semester === semester &&
+          deletedSession.subject === effectiveSubject
+        ) {
+          setIsSavedSession(false);
+        }
         setSessionToDelete(null);
         fetchSessionsHistory();
         fetchSummary();
@@ -425,7 +567,7 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
 
   // Filtered Roster for Taking Attendance
   const filteredRosterStudents = useMemo(() => {
-    const term = rosterSearch.trim().toLowerCase();
+    const term = deferredRosterSearch.trim().toLowerCase();
     return students.filter((s) => {
       if (rosterFilter === 'present' && records[s._id] !== 'Present') return false;
       if (rosterFilter === 'absent' && records[s._id] === 'Present') return false;
@@ -436,11 +578,11 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
         (s.registrationId && s.registrationId.toLowerCase().includes(term))
       );
     });
-  }, [students, records, rosterFilter, rosterSearch]);
+  }, [students, records, rosterFilter, deferredRosterSearch]);
 
   // Filtered Summary for search and category
   const filteredSummary = useMemo(() => {
-    const term = summarySearch.trim().toLowerCase();
+    const term = deferredSummarySearch.trim().toLowerCase();
     return summaryData.filter((st) => {
       if (summaryCategory === 'eligible' && (st.percentage < 75 || st.totalClasses === 0)) return false;
       if (summaryCategory === 'warning' && (st.percentage < 60 || st.percentage >= 75 || st.totalClasses === 0)) return false;
@@ -452,18 +594,18 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
         (st.department && st.department.toLowerCase().includes(term))
       );
     });
-  }, [summaryData, summaryCategory, summarySearch]);
+  }, [summaryData, summaryCategory, deferredSummarySearch]);
 
   // Filtered Sessions History for search
   const filteredSessionsHistory = useMemo(() => {
-    const term = historySearch.trim().toLowerCase();
+    const term = deferredHistorySearch.trim().toLowerCase();
     if (!term) return sessionsHistory;
     return sessionsHistory.filter((sess) => (
       (sess.subject && sess.subject.toLowerCase().includes(term)) ||
       (sess.date && sess.date.toLowerCase().includes(term)) ||
       (sess.semester && sess.semester.toLowerCase().includes(term))
     ));
-  }, [sessionsHistory, historySearch]);
+  }, [sessionsHistory, deferredHistorySearch]);
 
   // KPI Analytics Metrics for the Summary Section
   const {
@@ -496,7 +638,7 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
       summaryAveragePercentage: total > 0 ? Math.round(pctSum / total) : 0,
     };
   }, [summaryData]);
-  const summaryTotalSessions = sessionsHistory.length;
+  const summaryTotalSessions = totalSessionsCount || sessionsHistory.length;
 
   const exportSummaryCSV = () => {
     if (filteredSummary.length === 0) {
@@ -532,7 +674,7 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
     link.href = downloadUrl;
     link.setAttribute(
       'download',
-      `attendance_summary_${summarySemester.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.csv`
+      `attendance_summary_${summarySemester.replace(/\s+/g, '_')}_${getLocalDateString()}.csv`
     );
     document.body.appendChild(link);
     link.click();
@@ -872,84 +1014,15 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
-                    {filteredRosterStudents.map((student, index) => {
-                      const isPresent = records[student._id] === 'Present';
-                      const initial = student.name ? student.name.charAt(0).toUpperCase() : '?';
-
-                      return (
-                        <tr
-                          key={student._id}
-                          className={`hover:bg-slate-50/70 transition-colors ${
-                            !isPresent ? 'bg-rose-50/20' : ''
-                          }`}
-                        >
-                          <td className="py-3.5 px-6 text-xs text-slate-400 font-medium">
-                            {index + 1}
-                          </td>
-                          <td className="py-3.5 px-6 font-mono font-bold text-xs text-slate-900">
-                            {student.rollNumber}
-                          </td>
-                          <td className="py-3.5 px-6">
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
-                                {initial}
-                              </div>
-                              <div className="font-bold text-slate-800">{student.name}</div>
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-6 text-xs text-slate-500">
-                            {student.department}
-                          </td>
-                          <td className="py-3.5 px-6 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                                isPresent
-                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                  : 'bg-rose-50 text-rose-800 border border-rose-200'
-                              }`}
-                            >
-                              {isPresent ? (
-                                <>
-                                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                  <span>Present</span>
-                                </>
-                              ) : (
-                                <>
-                                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                                  <span>Absent</span>
-                                </>
-                              )}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-6 text-right">
-                            <div className="inline-flex rounded-xl p-1 bg-slate-100 border border-slate-200/80">
-                              <button
-                                type="button"
-                                onClick={() => setStatus(student._id, 'Present')}
-                                className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                                  isPresent
-                                    ? 'bg-emerald-600 text-white shadow-xs'
-                                    : 'text-slate-600 hover:text-emerald-700'
-                                }`}
-                              >
-                                Present
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setStatus(student._id, 'Absent')}
-                                className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                                  !isPresent
-                                    ? 'bg-rose-600 text-white shadow-xs'
-                                    : 'text-slate-600 hover:text-rose-700'
-                                }`}
-                              >
-                                Absent
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {filteredRosterStudents.map((student, index) => (
+                      <AttendanceRosterRow
+                        key={student._id}
+                        student={student}
+                        index={index}
+                        isPresent={records[student._id] === 'Present'}
+                        onSetStatus={setStatus}
+                      />
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1458,14 +1531,14 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
       {sessionDetailsModal && (() => {
         const modalTotal = (sessionDetailsModal.records || []).length;
         const modalPresentCount = (sessionDetailsModal.records || []).filter(
-          (r) => modalRecords[r.studentId] === 'Present'
+          (r) => modalRecords[getRecordStudentId(r)] === 'Present'
         ).length;
         const modalAbsentCount = modalTotal - modalPresentCount;
         const modalRate = modalTotal > 0 ? Math.round((modalPresentCount / modalTotal) * 100) : 0;
 
         const filteredModalStudents = (sessionDetailsModal.records || []).filter((r) => {
-          if (!modalSearch.trim()) return true;
-          const term = modalSearch.toLowerCase();
+          if (!deferredModalSearch.trim()) return true;
+          const term = deferredModalSearch.toLowerCase();
           return (
             (r.name && r.name.toLowerCase().includes(term)) ||
             (r.rollNumber && r.rollNumber.toLowerCase().includes(term))
@@ -1475,7 +1548,8 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
         const markAllModal = (status) => {
           const updated = {};
           (sessionDetailsModal.records || []).forEach((r) => {
-            updated[r.studentId] = status;
+            const sId = getRecordStudentId(r);
+            if (sId) updated[sId] = status;
           });
           setModalRecords(updated);
         };
@@ -1668,9 +1742,18 @@ export const AttendanceView = ({ initialSession, showToast, setActiveView }) => 
                 <button
                   type="button"
                   onClick={() => {
+                    const targetSem = sessionDetailsModal.semester || 'Semester 1';
+                    const targetSubj = sessionDetailsModal.subject || '';
+                    pendingTargetSessionRef.current = {
+                      semester: targetSem,
+                      subject: targetSubj,
+                    };
                     setDate(sessionDetailsModal.date);
-                    setSemester(sessionDetailsModal.semester);
-                    setSubject(sessionDetailsModal.subject);
+                    setSemester(targetSem);
+                    if (coursesSemester === targetSem && targetSubj) {
+                      applySubjectSelection(targetSubj, availableSubjects);
+                      pendingTargetSessionRef.current = null;
+                    }
                     setActiveTab('take');
                     setSessionDetailsModal(null);
                   }}

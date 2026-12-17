@@ -16,7 +16,7 @@ router.use(protect);
  */
 router.get('/', async (req, res) => {
   try {
-    const { subject, semester, search } = req.query;
+    const { subject, semester, search, limit } = req.query;
     const filter = {};
 
     if (subject && subject !== 'All') {
@@ -27,7 +27,7 @@ router.get('/', async (req, res) => {
       filter.semester = { $in: [semester, 'All', 'All Semesters'] };
     }
 
-    if (search && search.trim() !== '') {
+    if (search && typeof search === 'string' && search.trim() !== '') {
       const searchRegex = new RegExp(escapeRegex(search.trim()), 'i');
       filter.$or = [
         { title: searchRegex },
@@ -36,7 +36,15 @@ router.get('/', async (req, res) => {
       ];
     }
 
-    const notes = await Note.find(filter).sort({ createdAt: -1 }).lean();
+    let query = Note.find(filter).sort({ createdAt: -1 });
+    if (limit !== undefined) {
+      const parsedLimit = parseInt(limit, 10);
+      if (Number.isFinite(parsedLimit) && parsedLimit > 0) {
+        query = query.limit(Math.min(parsedLimit, 500));
+      }
+    }
+
+    const notes = await query.lean();
     return res.status(200).json({
       success: true,
       count: notes.length,
@@ -66,8 +74,16 @@ router.post('/', requireAdmin, async (req, res) => {
     const cleanSemester = (semester || 'Semester 1').toString().trim();
     const cleanContent = (content || '').toString().trim();
     let cleanResourceUrl = (resourceUrl || '').toString().trim();
-    if (cleanResourceUrl && !/^https?:\/\//i.test(cleanResourceUrl)) {
-      cleanResourceUrl = `https://${cleanResourceUrl}`;
+    if (cleanResourceUrl) {
+      if (/^(javascript|data|vbscript):/i.test(cleanResourceUrl)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid resource URL protocol',
+        });
+      }
+      if (!/^https?:\/\//i.test(cleanResourceUrl)) {
+        cleanResourceUrl = `https://${cleanResourceUrl}`;
+      }
     }
 
     if (!cleanTitle || !cleanSubject || !cleanContent) {
@@ -140,7 +156,12 @@ router.put('/:id', requireAdmin, async (req, res) => {
       }
       note.subject = cleanSubject;
     }
-    if (semester !== undefined) note.semester = (semester || '').toString().trim();
+    if (semester !== undefined) {
+      const cleanSemester = (semester || '').toString().trim();
+      if (cleanSemester) {
+        note.semester = cleanSemester;
+      }
+    }
     if (content !== undefined) {
       const cleanContent = (content || '').toString().trim();
       if (!cleanContent) {
@@ -150,8 +171,16 @@ router.put('/:id', requireAdmin, async (req, res) => {
     }
     if (resourceUrl !== undefined) {
       let cleanUrl = (resourceUrl || '').toString().trim();
-      if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
-        cleanUrl = `https://${cleanUrl}`;
+      if (cleanUrl) {
+        if (/^(javascript|data|vbscript):/i.test(cleanUrl)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid resource URL protocol',
+          });
+        }
+        if (!/^https?:\/\//i.test(cleanUrl)) {
+          cleanUrl = `https://${cleanUrl}`;
+        }
       }
       note.resourceUrl = cleanUrl;
     }
@@ -187,15 +216,13 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const note = await Note.findById(req.params.id);
+    const note = await Note.findByIdAndDelete(req.params.id);
     if (!note) {
       return res.status(404).json({
         success: false,
         message: 'Note not found',
       });
     }
-
-    await Note.findByIdAndDelete(req.params.id);
 
     return res.status(200).json({
       success: true,

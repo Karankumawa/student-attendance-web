@@ -3,8 +3,33 @@ import axiosClient from '../api/axiosClient';
 
 const AuthContext = createContext(null);
 
+const isJwtExpired = (jwtToken) => {
+  if (!jwtToken || typeof jwtToken !== 'string') return true;
+  try {
+    const parts = jwtToken.split('.');
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload.exp === 'number') {
+      return payload.exp * 1000 <= Date.now();
+    }
+    return false;
+  } catch {
+    return false;
+  }
+};
+
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(() => localStorage.getItem('edu_auth_token') || null);
+  const [token, setToken] = useState(() => {
+    const stored = localStorage.getItem('edu_auth_token');
+    if (stored && isJwtExpired(stored)) {
+      localStorage.removeItem('edu_auth_token');
+      localStorage.removeItem('edu_user');
+      return null;
+    }
+    return stored || null;
+  });
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('edu_user');
@@ -14,7 +39,16 @@ export const AuthProvider = ({ children }) => {
       return null;
     }
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => {
+    const stored = localStorage.getItem('edu_auth_token');
+    if (!stored || isJwtExpired(stored)) return false;
+    try {
+      const savedUser = JSON.parse(localStorage.getItem('edu_user') || 'null');
+      return !savedUser?.role;
+    } catch {
+      return true;
+    }
+  });
 
   const logout = useCallback(() => {
     setToken(null);
@@ -23,11 +57,16 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('edu_user');
   }, []);
 
-  // Validate session on mount
+  // Validate session on mount (non-blocking when cached user session is already present)
   useEffect(() => {
     const verifyToken = async () => {
       const storedToken = localStorage.getItem('edu_auth_token');
       if (storedToken) {
+        if (isJwtExpired(storedToken)) {
+          logout();
+          setLoading(false);
+          return;
+        }
         try {
           const res = await axiosClient.get('/auth/me');
           if (res.data.success) {

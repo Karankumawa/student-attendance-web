@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Users,
   UserPlus,
@@ -33,7 +33,7 @@ import axiosClient from '../api/axiosClient';
 import ConfirmModal from '../components/ConfirmModal';
 import SnitLogo from '../components/SnitLogo';
 import { printElementById } from '../utils/printUtils';
-import { getLocalDateString } from '../utils/dateUtils';
+import { getLocalDateString, copyToClipboard } from '../utils/dateUtils';
 
 const SEMESTERS = [
   'Semester 1',
@@ -54,6 +54,195 @@ const DEPARTMENTS = [
   'Electrical Engineering',
   'Civil Engineering',
 ];
+
+// Helper to format DOB as Day / Month / Year (DD/MM/YYYY)
+const formatDOB = (dobStr) => {
+  if (!dobStr) return null;
+  const parts = String(dobStr).split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`; // DD/MM/YYYY
+  }
+  return dobStr;
+};
+
+const StudentMobileCard = React.memo(({ student, onView, onIdCard, onEdit, onDelete }) => {
+  const initial = student.name ? student.name.charAt(0).toUpperCase() : '?';
+  return (
+    <div
+      onClick={() => onView(student)}
+      className="p-4 hover:bg-sky-50/50 transition-colors cursor-pointer space-y-3"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-xs">
+            {initial}
+          </div>
+          <div className="min-w-0">
+            <div className="font-bold text-slate-900 text-sm truncate">{student.name}</div>
+            <div className="text-xs text-slate-500 truncate">{student.email || 'No email assigned'}</div>
+          </div>
+        </div>
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+          Active
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono font-bold border border-indigo-100">
+          {student.rollNumber}
+        </span>
+        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+          {student.semester}
+        </span>
+        <span className="text-slate-500 truncate">{student.department}</span>
+      </div>
+
+      <div className="flex items-center justify-between pt-1" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={() => onIdCard(student)}
+          className="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+        >
+          <Contact className="w-3.5 h-3.5" />
+          <span>ID Card</span>
+        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onView(student)}
+            className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+            title="View Profile"
+          >
+            <Eye className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(student)}
+            className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+            title="Edit Student"
+          >
+            <Edit2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(student)}
+            className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+            title="Delete Student"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+const StudentDesktopRow = React.memo(({ student, onView, onIdCard, onEdit, onDelete }) => {
+  const initial = student.name ? student.name.charAt(0).toUpperCase() : '?';
+  return (
+    <tr
+      onClick={() => onView(student)}
+      className="hover:bg-indigo-50/50 transition-colors cursor-pointer group"
+      title="Click row to view full student profile"
+    >
+      <td className="py-3.5 px-6">
+        <div className="font-mono font-bold text-xs text-indigo-700 group-hover:text-indigo-900 transition-colors">
+          {student.rollNumber}
+        </div>
+        <div className="text-[10px] text-slate-400 font-mono">
+          {student.registrationId || `STU-${student.rollNumber}`}
+        </div>
+      </td>
+      <td className="py-3.5 px-6">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-50 to-violet-100 border border-indigo-200/60 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+            {initial}
+          </div>
+          <div>
+            <div className="font-bold text-slate-800 group-hover:text-indigo-600 transition-colors">
+              {student.name}
+            </div>
+            <div className="text-xs text-slate-500 font-medium">
+              {student.email || 'No email assigned'}
+            </div>
+          </div>
+        </div>
+      </td>
+      <td className="py-3.5 px-6">
+        {student.dob ? (
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+            <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+            <span>{formatDOB(student.dob)}</span>
+          </div>
+        ) : (
+          <span className="text-xs text-slate-400 font-medium">—</span>
+        )}
+      </td>
+      <td className="py-3.5 px-6 text-xs text-slate-600 font-medium">
+        {student.department}
+      </td>
+      <td className="py-3.5 px-6">
+        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200/50">
+          {student.semester}
+        </span>
+      </td>
+      <td className="py-3.5 px-6 text-center">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Student Portal Active</span>
+        </span>
+      </td>
+      <td className="py-3.5 px-6 text-right" onClick={(e) => e.stopPropagation()}>
+        <div className="inline-flex items-center gap-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onIdCard(student);
+            }}
+            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
+            title="Generate Student ID Card"
+          >
+            <Contact className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onView(student);
+            }}
+            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
+            title="View Full Student Profile"
+          >
+            <Eye className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(student);
+            }}
+            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
+            title="Edit Student & Credentials"
+          >
+            <Edit2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(student);
+            }}
+            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+            title="Delete Student"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
 
 export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
   const [students, setStudents] = useState([]);
@@ -170,16 +359,17 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
   const [showFormPassword, setShowFormPassword] = useState(true);
   const [showMobilePreview, setShowMobilePreview] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
+  const fetchRequestIdRef = useRef(0);
+  const isEmailManuallyEditedRef = useRef(false);
+  const isPasswordManuallyEditedRef = useRef(false);
 
-  const handleCopyText = (label, text) => {
+  const handleCopyText = async (label, text) => {
     if (!text) return;
-    try {
-      navigator.clipboard.writeText(text);
+    const copied = await copyToClipboard(text);
+    if (copied) {
       setCopiedField(label);
       showToast?.({ message: `${label} copied to clipboard`, type: 'info' });
       setTimeout(() => setCopiedField(null), 1800);
-    } catch {
-      // Ignore if clipboard API is unavailable
     }
   };
 
@@ -195,21 +385,29 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
   }, [search]);
 
   const fetchStudents = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     try {
       setLoading(true);
-      let query = `?semester=${selectedSemester}&department=${selectedDepartment}`;
+      const params = {
+        semester: selectedSemester,
+        department: selectedDepartment,
+      };
       if (debouncedSearch) {
-        query += `&search=${encodeURIComponent(debouncedSearch)}`;
+        params.search = debouncedSearch;
       }
-      const res = await axiosClient.get(`/students${query}`);
+      const res = await axiosClient.get('/students', { params });
+      if (requestId !== fetchRequestIdRef.current) return;
       if (res.data.success) {
         setStudents(res.data.data || []);
       }
     } catch (err) {
+      if (requestId !== fetchRequestIdRef.current) return;
       console.error('Error fetching students:', err);
       showToast?.({ message: 'Failed to load students', type: 'error' });
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedSemester, selectedDepartment, debouncedSearch, showToast]);
 
@@ -224,6 +422,8 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
 
   const openAddModal = useCallback(() => {
     setEditingStudent(null);
+    isEmailManuallyEditedRef.current = false;
+    isPasswordManuallyEditedRef.current = false;
     setFormData({
       firstName: '',
       lastName: '',
@@ -255,10 +455,13 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
     }
   }, [initialAction, openAddModal, onActionHandled]);
 
-  const openEditModal = (student) => {
+  const openEditModal = useCallback((student) => {
     setEditingStudent(student);
-    const firstName = student.firstName || (student.name ? student.name.split(' ')[0] : '');
-    const lastName = student.lastName || (student.name ? student.name.split(' ').slice(1).join(' ') : '');
+    isEmailManuallyEditedRef.current = true;
+    isPasswordManuallyEditedRef.current = true;
+    const parts = student.name ? student.name.trim().split(/\s+/) : [];
+    const firstName = student.firstName || parts[0] || '';
+    const lastName = student.lastName || parts.slice(1).join(' ');
     setFormData({
       firstName,
       lastName,
@@ -281,12 +484,12 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
     setShowAllSections(false);
     setShowMobilePreview(false);
     setIsModalOpen(true);
-  };
+  }, []);
 
   const handleFirstNameChange = (val) => {
     const updated = { ...formData, firstName: val };
     updated.name = `${val} ${formData.lastName}`.trim();
-    if (!editingStudent) {
+    if (!editingStudent && !isPasswordManuallyEditedRef.current) {
       updated.password = computeDefaultPassword(val, formData.dob);
     }
     setFormData(updated);
@@ -300,7 +503,7 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
 
   const handleDobChange = (val) => {
     const updated = { ...formData, dob: val };
-    if (!editingStudent) {
+    if (!editingStudent && !isPasswordManuallyEditedRef.current) {
       updated.password = computeDefaultPassword(formData.firstName, val);
     }
     setFormData(updated);
@@ -309,8 +512,8 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
   const handleRollNumberChange = (value) => {
     const uppercase = value.toUpperCase();
     const updated = { ...formData, rollNumber: uppercase };
-    // Auto suggest email with @snitn.edu domain
-    if (!editingStudent && (!formData.email || formData.email.endsWith('@student.edu') || formData.email.endsWith('@snitn.edu'))) {
+    // Auto suggest email with @snitn.edu domain unless user manually edited it
+    if (!editingStudent && !isEmailManuallyEditedRef.current) {
       const clean = uppercase.toLowerCase().replace(/[^a-z0-9]/g, '');
       updated.email = clean ? `${clean}@snitn.edu` : '';
     }
@@ -328,7 +531,7 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
       return;
     }
 
-    if (!formData.dob) {
+    if (!editingStudent && !formData.dob) {
       setEnrollStep(1);
       setShowMobilePreview(false);
       setFormError('Date of Birth is required.');
@@ -339,6 +542,13 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
       setEnrollStep(3);
       setShowMobilePreview(false);
       setFormError('Login Email is required.');
+      return;
+    }
+
+    if (formData.password.trim() && formData.password.trim().length < 6) {
+      setEnrollStep(3);
+      setShowMobilePreview(false);
+      setFormError('Password must be at least 6 characters long.');
       return;
     }
 
@@ -538,78 +748,16 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
           <>
             {/* Mobile Responsive Card List */}
             <div className="md:hidden divide-y divide-slate-100">
-              {students.map((student) => {
-                const initial = student.name ? student.name.charAt(0).toUpperCase() : '?';
-                return (
-                  <div
-                    key={student._id}
-                    onClick={() => setViewingStudent(student)}
-                    className="p-4 hover:bg-sky-50/50 transition-colors cursor-pointer space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-xs">
-                          {initial}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 text-sm truncate">{student.name}</div>
-                          <div className="text-xs text-slate-500 truncate">{student.email || 'No email assigned'}</div>
-                        </div>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-                        Active
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono font-bold border border-indigo-100">
-                        {student.rollNumber}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
-                        {student.semester}
-                      </span>
-                      <span className="text-slate-500 truncate">{student.department}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-1" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => setIdCardStudent(student)}
-                        className="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Contact className="w-3.5 h-3.5" />
-                        <span>ID Card</span>
-                      </button>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setViewingStudent(student)}
-                          className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
-                          title="View Profile"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(student)}
-                          className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
-                          title="Edit Student"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(student)}
-                          className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                          title="Delete Student"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {students.map((student) => (
+                <StudentMobileCard
+                  key={student._id}
+                  student={student}
+                  onView={setViewingStudent}
+                  onIdCard={setIdCardStudent}
+                  onEdit={openEditModal}
+                  onDelete={setDeleteTarget}
+                />
+              ))}
             </div>
 
             {/* Desktop Table */}
@@ -627,114 +775,16 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {students.map((student) => {
-                  const initial = student.name ? student.name.charAt(0).toUpperCase() : '?';
-
-                  return (
-                    <tr
-                      key={student._id}
-                      onClick={() => setViewingStudent(student)}
-                      className="hover:bg-indigo-50/50 transition-colors cursor-pointer group"
-                      title="Click row to view full student profile"
-                    >
-                      <td className="py-3.5 px-6">
-                        <div className="font-mono font-bold text-xs text-indigo-700 group-hover:text-indigo-900 transition-colors">
-                          {student.rollNumber}
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-mono">
-                          {student.registrationId || `STU-${student.rollNumber}`}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-6">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-50 to-violet-100 border border-indigo-200/60 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
-                            {initial}
-                          </div>
-                          <div>
-                            <div className="font-bold text-slate-800 group-hover:text-indigo-600 transition-colors">
-                              {student.name}
-                            </div>
-                            <div className="text-xs text-slate-500 font-medium">
-                              {student.email || 'No email assigned'}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-6">
-                        {student.dob ? (
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                            <Calendar className="w-3.5 h-3.5 text-indigo-500" />
-                            <span>{formatDOB(student.dob)}</span>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400 font-medium">—</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-6 text-xs text-slate-600 font-medium">
-                        {student.department}
-                      </td>
-                      <td className="py-3.5 px-6">
-                        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200/50">
-                          {student.semester}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-6 text-center">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>Student Portal Active</span>
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-6 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIdCardStudent(student);
-                            }}
-                            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
-                            title="Generate Student ID Card"
-                          >
-                            <Contact className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setViewingStudent(student);
-                            }}
-                            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
-                            title="View Full Student Profile"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditModal(student);
-                            }}
-                            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors cursor-pointer"
-                            title="Edit Student & Credentials"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeleteTarget(student);
-                            }}
-                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
-                            title="Delete Student"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {students.map((student) => (
+                  <StudentDesktopRow
+                    key={student._id}
+                    student={student}
+                    onView={setViewingStudent}
+                    onIdCard={setIdCardStudent}
+                    onEdit={openEditModal}
+                    onDelete={setDeleteTarget}
+                  />
+                ))}
               </tbody>
             </table>
           </div>
@@ -1078,7 +1128,7 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
                     </span>
                     <span className="font-bold text-rose-300 inline-flex items-center gap-1">
                       <HeartPulse className="w-2.5 h-2.5 text-rose-400" />
-                      <span>{idCardStudent.bloodGroup || 'O+'}</span>
+                      <span>{idCardStudent.bloodGroup || '—'}</span>
                     </span>
                   </div>
                   <div>
@@ -1569,7 +1619,10 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
                                 type="button"
                                 onClick={() => {
                                   const clean = formData.rollNumber.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-                                  if (clean) setFormData({ ...formData, email: `${clean}@snitn.edu` });
+                                  if (clean) {
+                                    isEmailManuallyEditedRef.current = false;
+                                    setFormData({ ...formData, email: `${clean}@snitn.edu` });
+                                  }
                                 }}
                                 className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 normal-case flex items-center gap-1 cursor-pointer"
                               >
@@ -1583,7 +1636,10 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
                             required
                             placeholder="student@snitn.edu"
                             value={formData.email}
-                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                            onChange={(e) => {
+                              isEmailManuallyEditedRef.current = true;
+                              setFormData({ ...formData, email: e.target.value });
+                            }}
                             className="w-full h-11 px-3.5 bg-white border border-indigo-200/80 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
                           />
                         </div>
@@ -1594,12 +1650,13 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
                             {!editingStudent && (
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  isPasswordManuallyEditedRef.current = false;
                                   setFormData({
                                     ...formData,
                                     password: computeDefaultPassword(formData.firstName, formData.dob),
-                                  })
-                                }
+                                  });
+                                }}
                                 className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 normal-case flex items-center gap-1 cursor-pointer"
                               >
                                 <RefreshCw className="w-3 h-3" />
@@ -1612,7 +1669,10 @@ export const StudentsView = ({ showToast, initialAction, onActionHandled }) => {
                               type={showFormPassword ? 'text' : 'password'}
                               placeholder={editingStudent ? 'Leave blank to keep existing' : autoPassPreview}
                               value={formData.password}
-                              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                              onChange={(e) => {
+                                isPasswordManuallyEditedRef.current = true;
+                                setFormData({ ...formData, password: e.target.value });
+                              }}
                               className="w-full h-11 pl-3.5 pr-10 bg-white border border-indigo-200/80 rounded-xl text-sm font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all"
                             />
                             <button

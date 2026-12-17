@@ -18,9 +18,7 @@ import {
 import axiosClient from '../api/axiosClient';
 import { parseTimeToMinutes, getLocalDateString } from '../utils/dateUtils';
 
-const getClassStatus = (startTime, endTime) => {
-  const now = new Date();
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+const getClassStatus = (startTime, endTime, currentMinutes) => {
   const startMin = parseTimeToMinutes(startTime);
   const endMin = parseTimeToMinutes(endTime);
 
@@ -90,30 +88,31 @@ export const DashboardView = ({
   const [defaulters, setDefaulters] = useState([]);
   const [recentNotes, setRecentNotes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [currentMinutes, setCurrentMinutes] = useState(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      setCurrentMinutes(now.getHours() * 60 + now.getMinutes());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchDashboardData = useCallback(async () => {
     try {
       setLoading(true);
-      // Fetch stats, attendance summary, and recent notes in parallel
-      const [statsResult, summaryResult, notesResult] = await Promise.allSettled([
-        axiosClient.get('/attendance/dashboard-stats'),
-        axiosClient.get('/attendance/summary'),
-        axiosClient.get('/notes'),
-      ]);
-
-      if (statsResult.status === 'fulfilled' && statsResult.value.data?.success) {
-        setStats(statsResult.value.data.stats);
-      }
-
-      if (summaryResult.status === 'fulfilled' && summaryResult.value.data?.success) {
-        const lowAttendanceStudents = (summaryResult.value.data.data || [])
-          .filter((s) => s.totalClasses > 0 && s.percentage < 75)
-          .slice(0, 5);
-        setDefaulters(lowAttendanceStudents);
-      }
-
-      if (notesResult.status === 'fulfilled' && notesResult.value.data?.success) {
-        setRecentNotes((notesResult.value.data.data || []).slice(0, 3));
+      const statsRes = await axiosClient.get('/attendance/dashboard-stats');
+      if (statsRes.data?.success) {
+        setStats(statsRes.data.stats);
+        if (Array.isArray(statsRes.data.defaulters)) {
+          setDefaulters(statsRes.data.defaulters);
+        }
+        if (Array.isArray(statsRes.data.recentNotes)) {
+          setRecentNotes(statsRes.data.recentNotes);
+        }
       }
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
@@ -217,7 +216,10 @@ export const DashboardView = ({
 
           <div className="flex flex-wrap gap-3 shrink-0">
             <button
-              onClick={() => setActiveView('attendance')}
+              onClick={() => {
+                setSelectedAttendanceSession?.(null);
+                setActiveView('attendance');
+              }}
               className="px-5 py-3 rounded-2xl bg-white text-slate-900 hover:bg-indigo-50 font-bold text-xs sm:text-sm shadow-xl hover:shadow-indigo-500/10 transition-all duration-200 flex items-center gap-2 cursor-pointer transform active:scale-95"
             >
               <ClipboardList className="w-4 h-4 text-indigo-600" />
@@ -434,7 +436,7 @@ export const DashboardView = ({
           ) : (
             <div className="space-y-3.5">
               {stats?.todaysClasses?.map((item) => {
-                const statusInfo = getClassStatus(item.startTime, item.endTime);
+                const statusInfo = getClassStatus(item.startTime, item.endTime, currentMinutes);
                 return (
                   <div
                     key={item._id}

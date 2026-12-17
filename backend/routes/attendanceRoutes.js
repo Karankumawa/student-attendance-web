@@ -6,12 +6,50 @@ const Note = require('../models/Note');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
 const { getLocalDateString, sortSlotsByTime, isValidDateFormat } = require('../utils/timeHelper');
 const { isValidObjectId } = require('../utils/validationHelper');
+const {
+  buildSessionLookups,
+  filterSessionsForStudents,
+  computeStudentSummaries,
+} = require('../utils/attendanceHelper');
 
 const router = express.Router();
 
 // Apply auth protection & Admin check to all faculty attendance management routes
 router.use(protect);
 router.use(requireAdmin);
+
+/**
+ * Shared validator & normalizer for attendance record arrays (deduplicates by studentId).
+ */
+const cleanAttendanceRecords = async (records) => {
+  const dedupedById = new Map();
+  for (const rec of records) {
+    const idStr = rec && rec.studentId ? String(rec.studentId) : '';
+    if (!isValidObjectId(idStr)) {
+      return { error: 'Every attendance record must include a valid studentId' };
+    }
+    dedupedById.set(idStr, rec);
+  }
+
+  const studentIds = Array.from(dedupedById.keys());
+  const studentDocs =
+    studentIds.length > 0
+      ? await Student.find({ _id: { $in: studentIds } }).select('rollNumber name').lean()
+      : [];
+  const studentMap = new Map(studentDocs.map((s) => [s._id.toString(), s]));
+
+  const cleanedRecords = Array.from(dedupedById.entries()).map(([studentIdStr, rec]) => {
+    const studentDoc = studentMap.get(studentIdStr);
+    return {
+      studentId: studentIdStr,
+      rollNumber: rec.rollNumber || studentDoc?.rollNumber || 'UNKNOWN',
+      name: rec.name || studentDoc?.name || 'Student',
+      status: rec.status === 'Present' ? 'Present' : 'Absent',
+    };
+  });
+
+  return { cleanedRecords };
+};
 
 /**
  * @route   GET /api/attendance
@@ -22,7 +60,7 @@ router.get('/', async (req, res) => {
   try {
     const { date, subject, semester } = req.query;
 
-    if (!date || !isValidDateFormat(date)) {
+    if (typeof date !== 'string' || !isValidDateFormat(date)) {
       return res.status(400).json({
         success: false,
         message: 'Query parameter "date" in YYYY-MM-DD format is required',
@@ -30,15 +68,15 @@ router.get('/', async (req, res) => {
     }
 
     const query = { date };
-    if (subject && subject.trim() !== '') {
+    if (typeof subject === 'string' && subject.trim() !== '') {
       query.subject = subject.trim();
     }
-    if (semester && semester !== 'All') {
+    if (typeof semester === 'string' && semester !== 'All') {
       query.semester = semester;
     }
 
     // If specific subject & semester requested, fetch single document efficiently
-    if (subject && semester && semester !== 'All') {
+    if (typeof subject === 'string' && subject.trim() !== '' && typeof semester === 'string' && semester !== 'All') {
       const single = await Attendance.findOne({ date, subject: subject.trim(), semester }).lean();
       return res.status(200).json({
         success: true,
@@ -70,9 +108,9 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { date, subject, semester, records } = req.body;
+    const { date, subject, semester, records } = req.body || {};
 
-    if (!date || !subject || !Array.isArray(records)) {
+    if (typeof date !== 'string' || typeof subject !== 'string' || !subject.trim() || !Array.isArray(records)) {
       return res.status(400).json({
         success: false,
         message: 'Date, subject, and records array are required',
@@ -87,27 +125,15 @@ router.post('/', async (req, res) => {
     }
 
     const trimmedSubject = subject.trim();
-    const targetSemester = semester || 'Semester 1';
+    const targetSemester = typeof semester === 'string' && semester.trim() ? semester.trim() : 'Semester 1';
 
-    // Fetch student info to guarantee valid rollNumber and name
-    const studentIds = records
-      .map((r) => (r.studentId ? String(r.studentId) : ''))
-      .filter((id) => isValidObjectId(id));
-    const studentDocs = studentIds.length > 0
-      ? await Student.find({ _id: { $in: studentIds } }).select('rollNumber name').lean()
-      : [];
-    const studentMap = new Map(studentDocs.map((s) => [s._id.toString(), s]));
-
-    // Format and clean records - default to Absent unless explicitly marked Present
-    const cleanedRecords = records.map((rec) => {
-      const studentDoc = rec.studentId ? studentMap.get(rec.studentId.toString()) : null;
-      return {
-        studentId: rec.studentId,
-        rollNumber: rec.rollNumber || studentDoc?.rollNumber || 'UNKNOWN',
-        name: rec.name || studentDoc?.name || 'Student',
-        status: rec.status === 'Present' ? 'Present' : 'Absent',
-      };
-    });
+    const { error: recordError, cleanedRecords } = await cleanAttendanceRecords(records);
+    if (recordError) {
+      return res.status(400).json({
+        success: false,
+        message: recordError,
+      });
+    }
 
     // Upsert attendance record for this date + subject + semester
     const updatedAttendance = await Attendance.findOneAndUpdate(
@@ -175,79 +201,18 @@ router.get('/summary', async (req, res) => {
         .lean(),
     ]);
 
-    // Pre-index session records into fast lookup maps (O(S * R) setup vs O(N * S * R) repeated search)
-    const sessionLookups = sessions.map((session) => {
-      const statusByStudentId = new Map();
-      const statusByRoll = new Map();
-      const sessionSem = (session.semester || '').trim().toLowerCase();
+    let sessionLookups = buildSessionLookups(sessions);
+    if (department && department !== 'All') {
+      sessionLookups = filterSessionsForStudents(sessionLookups, students);
+    }
 
-      for (const rec of session.records || []) {
-        if (rec.studentId) statusByStudentId.set(String(rec.studentId), rec.status);
-        if (rec.rollNumber) statusByRoll.set(String(rec.rollNumber).toUpperCase(), rec.status);
-      }
-
-      return {
-        sessionSem,
-        statusByStudentId,
-        statusByRoll,
-      };
-    });
-
-    // Aggregate statistics per student with O(1) lookup
-    const studentStats = students.map((student) => {
-      let totalClasses = 0;
-      let attendedClasses = 0;
-      const studentIdStr = String(student._id);
-      const studentRollUpper = (student.rollNumber || '').toUpperCase();
-      const studentSem = (student.semester || '').trim().toLowerCase();
-
-      for (const sess of sessionLookups) {
-        const isSameSemester = sess.sessionSem && studentSem && sess.sessionSem === studentSem;
-        const status =
-          sess.statusByStudentId.get(studentIdStr) ||
-          sess.statusByRoll.get(studentRollUpper);
-
-        if (isSameSemester || status !== undefined) {
-          totalClasses += 1;
-          if (status === 'Present') {
-            attendedClasses += 1;
-          }
-        }
-      }
-
-      const percentage =
-        totalClasses > 0
-          ? Number(((attendedClasses / totalClasses) * 100).toFixed(1))
-          : 0;
-
-      let category = 'Good';
-      if (totalClasses === 0) {
-        category = 'No Classes Held';
-      } else if (percentage < 60) {
-        category = 'Defaulter'; // Low attendance (<60%)
-      } else if (percentage < 75) {
-        category = 'Average'; // Warning zone (60-74.9%)
-      }
-
-      return {
-        _id: student._id,
-        name: student.name,
-        rollNumber: student.rollNumber,
-        department: student.department,
-        semester: student.semester,
-        totalClasses,
-        attendedClasses,
-        absentClasses: totalClasses - attendedClasses,
-        percentage,
-        category,
-      };
-    });
+    const studentStats = computeStudentSummaries(students, sessionLookups);
 
     return res.status(200).json({
       success: true,
       count: studentStats.length,
       data: studentStats,
-      totalSessionsHeld: sessions.length,
+      totalSessionsHeld: sessionLookups.length,
     });
   } catch (error) {
     console.error('[Attendance Summary Error]:', error);
@@ -261,7 +226,7 @@ router.get('/summary', async (req, res) => {
 
 /**
  * @route   GET /api/attendance/dashboard-stats
- * @desc    Aggregate quick stats for the dashboard overview cards
+ * @desc    Aggregate quick stats for the dashboard overview cards, watchlist, and recent notes
  * @access  Private
  */
 router.get('/dashboard-stats', async (req, res) => {
@@ -271,56 +236,66 @@ router.get('/dashboard-stats', async (req, res) => {
     const currentDay = days[today.getDay()];
     const todayDateString = getLocalDateString(today);
 
-    // Parallelize all queries and use MongoDB aggregation for stats
     const [
-      totalStudents,
+      allStudents,
       totalNotes,
+      recentNotes,
       rawTodaysClasses,
-      todaysAttendanceSessions,
-      attendanceStatsAgg,
+      allSessions,
     ] = await Promise.all([
-      Student.countDocuments(),
+      Student.find({})
+        .select('name rollNumber department semester')
+        .sort({ rollNumber: 1 })
+        .lean(),
       Note.countDocuments(),
+      Note.find({})
+        .sort({ createdAt: -1 })
+        .limit(3)
+        .select('title subject semester content resourceUrl createdAt')
+        .lean(),
       Timetable.find({ dayOfWeek: currentDay }).lean(),
-      Attendance.find({ date: todayDateString }).select('date subject semester').lean(),
-      Attendance.aggregate([
-        {
-          $project: {
-            totalRecords: { $size: { $ifNull: ['$records', []] } },
-            totalPresent: {
-              $size: {
-                $filter: {
-                  input: { $ifNull: ['$records', []] },
-                  as: 'rec',
-                  cond: { $eq: ['$$rec.status', 'Present'] },
-                },
-              },
-            },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            totalRecords: { $sum: '$totalRecords' },
-            totalPresent: { $sum: '$totalPresent' },
-          },
-        },
-      ]),
+      Attendance.find({})
+        .select('date subject semester records.studentId records.rollNumber records.status')
+        .lean(),
     ]);
 
     const todaysClasses = sortSlotsByTime(rawTodaysClasses);
-    const totalRecordsCount = attendanceStatsAgg[0]?.totalRecords || 0;
-    const totalPresentCount = attendanceStatsAgg[0]?.totalPresent || 0;
+    const todaysAttendanceSessions = [];
+    let totalRecordsCount = 0;
+    let totalPresentCount = 0;
+
+    for (const sess of allSessions) {
+      if (sess.date === todayDateString) {
+        todaysAttendanceSessions.push({
+          _id: sess._id,
+          date: sess.date,
+          subject: sess.subject,
+          semester: sess.semester,
+        });
+      }
+      for (const rec of sess.records || []) {
+        totalRecordsCount += 1;
+        if (rec.status === 'Present') {
+          totalPresentCount += 1;
+        }
+      }
+    }
 
     const averageAttendance =
       totalRecordsCount > 0
         ? Number(((totalPresentCount / totalRecordsCount) * 100).toFixed(1))
         : 0;
 
+    const sessionLookups = buildSessionLookups(allSessions);
+    const summaries = computeStudentSummaries(allStudents, sessionLookups);
+    const defaulters = summaries
+      .filter((s) => s.totalClasses > 0 && s.percentage < 75)
+      .slice(0, 5);
+
     return res.status(200).json({
       success: true,
       stats: {
-        totalStudents,
+        totalStudents: allStudents.length,
         totalNotes,
         currentDay,
         todayDateString,
@@ -330,6 +305,8 @@ router.get('/dashboard-stats', async (req, res) => {
         todaysAttendanceSessions,
         averageAttendance,
       },
+      defaulters,
+      recentNotes,
     });
   } catch (error) {
     console.error('[Dashboard Stats Error]:', error);
@@ -348,10 +325,22 @@ router.get('/dashboard-stats', async (req, res) => {
  */
 router.get('/history', async (req, res) => {
   try {
-    const sessions = await Attendance.find({}).sort({ date: -1, createdAt: -1 }).limit(30).lean();
+    const { semester, subject, limit } = req.query;
+    const filter = {};
+    if (semester && semester !== 'All') filter.semester = semester;
+    if (subject && subject !== 'All') filter.subject = subject;
+
+    const parsedLimit = parseInt(limit, 10);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 30;
+
+    const [sessions, totalCount] = await Promise.all([
+      Attendance.find(filter).sort({ date: -1, createdAt: -1 }).limit(safeLimit).lean(),
+      Attendance.countDocuments(filter),
+    ]);
     return res.status(200).json({
       success: true,
       count: sessions.length,
+      totalCount,
       data: sessions,
     });
   } catch (error) {
@@ -378,7 +367,7 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    const { records } = req.body;
+    const { records } = req.body || {};
     if (!Array.isArray(records)) {
       return res.status(400).json({
         success: false,
@@ -394,23 +383,13 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    const studentIds = records
-      .map((r) => (r.studentId ? String(r.studentId) : ''))
-      .filter((id) => isValidObjectId(id));
-    const studentDocs = studentIds.length > 0
-      ? await Student.find({ _id: { $in: studentIds } }).select('rollNumber name').lean()
-      : [];
-    const studentMap = new Map(studentDocs.map((s) => [s._id.toString(), s]));
-
-    const cleanedRecords = records.map((rec) => {
-      const studentDoc = rec.studentId ? studentMap.get(rec.studentId.toString()) : null;
-      return {
-        studentId: rec.studentId,
-        rollNumber: rec.rollNumber || studentDoc?.rollNumber || 'UNKNOWN',
-        name: rec.name || studentDoc?.name || 'Student',
-        status: rec.status === 'Present' ? 'Present' : 'Absent',
-      };
-    });
+    const { error: recordError, cleanedRecords } = await cleanAttendanceRecords(records);
+    if (recordError) {
+      return res.status(400).json({
+        success: false,
+        message: recordError,
+      });
+    }
 
     session.records = cleanedRecords;
     session.updatedAt = new Date();
@@ -445,15 +424,13 @@ router.delete('/:id', async (req, res) => {
       });
     }
 
-    const session = await Attendance.findById(req.params.id);
+    const session = await Attendance.findByIdAndDelete(req.params.id);
     if (!session) {
       return res.status(404).json({
         success: false,
         message: 'Attendance session not found',
       });
     }
-
-    await Attendance.findByIdAndDelete(req.params.id);
 
     return res.status(200).json({
       success: true,

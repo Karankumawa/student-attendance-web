@@ -128,19 +128,24 @@ export const printElementById = (elementId, documentTitle = 'Student_ID_Card') =
 
   // Allow time for fonts, graphics, and styles to settle
   setTimeout(() => {
+    const cleanup = () => {
+      if (document.body.contains(iframe)) {
+        iframe.remove();
+      }
+    };
     try {
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
+      const win = iframe.contentWindow;
+      win.addEventListener('afterprint', cleanup, { once: true });
+      win.focus();
+      win.print();
     } catch (err) {
       console.error('[printUtils] Print via iframe failed, falling back to window.print():', err);
+      cleanup();
       window.print();
-    } finally {
-      setTimeout(() => {
-        if (document.body.contains(iframe)) {
-          iframe.remove();
-        }
-      }, 2000);
+      return;
     }
+    // Safety fallback if browser does not fire afterprint
+    setTimeout(cleanup, 60000);
   }, 300);
 };
 

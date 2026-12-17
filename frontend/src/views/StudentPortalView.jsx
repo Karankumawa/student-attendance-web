@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import {
   ClipboardCheck,
   CalendarClock,
@@ -41,7 +41,7 @@ import axiosClient from '../api/axiosClient';
 import { useAuth } from '../context/AuthContext';
 import SnitLogo from '../components/SnitLogo';
 import { printElementById } from '../utils/printUtils';
-import { parseTimeToMinutes } from '../utils/dateUtils';
+import { parseTimeToMinutes, isSafeHttpUrl, copyToClipboard } from '../utils/dateUtils';
 
 // Permanent Institutional Theme for Student Profile Card & Identity Showcase
 const PROFILE_THEME = {
@@ -66,12 +66,10 @@ const DAY_SHORT_NAMES = {
   Saturday: 'Sat',
 };
 
-const getSlotTimeStatus = (slot, isToday) => {
+const getSlotTimeStatus = (slot, isToday, currentMin) => {
   if (!isToday || !slot?.startTime || !slot?.endTime) return null;
   const startMin = parseTimeToMinutes(slot.startTime);
   const endMin = parseTimeToMinutes(slot.endTime);
-  const now = new Date();
-  const currentMin = now.getHours() * 60 + now.getMinutes();
 
   if (currentMin >= startMin && currentMin <= endMin) {
     return { status: 'live', label: 'Live Now' };
@@ -117,7 +115,15 @@ const parseDobDate = (dobStr) => {
   }
 
   const d = new Date(year, month, day);
-  return isNaN(d.getTime()) ? null : { date: d, day, month: month + 1, year };
+  if (
+    isNaN(d.getTime()) ||
+    d.getFullYear() !== year ||
+    d.getMonth() !== month ||
+    d.getDate() !== day
+  ) {
+    return null;
+  }
+  return { date: d, day, month: month + 1, year };
 };
 
 const formatDobDisplay = (dobStr) => {
@@ -202,7 +208,23 @@ export const StudentPortalView = ({ showToast }) => {
 
   // Notes state
   const [notesSearch, setNotesSearch] = useState('');
+  const deferredNotesSearch = useDeferredValue(notesSearch);
   const [viewingNote, setViewingNote] = useState(null);
+  const [currentMinutes, setCurrentMinutes] = useState(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
+
+  useEffect(() => {
+    if (activeTab !== 'timetable') return;
+    const updateNow = () => {
+      const now = new Date();
+      setCurrentMinutes(now.getHours() * 60 + now.getMinutes());
+    };
+    updateNow();
+    const timer = setInterval(updateNow, 30000);
+    return () => clearInterval(timer);
+  }, [activeTab]);
 
   // Change Password state
   const [passwordForm, setPasswordForm] = useState({
@@ -230,18 +252,16 @@ export const StudentPortalView = ({ showToast }) => {
   // Permanent unified profile theme (Sapphire Academic)
   const activeTheme = PROFILE_THEME;
 
-  const handleCopy = (field, value) => {
+  const handleCopy = async (field, value) => {
     if (!value) return;
-    try {
-      navigator.clipboard.writeText(value);
+    const copied = await copyToClipboard(value);
+    if (copied) {
       setCopiedField(field);
       showToast?.({
         message: `${field} copied to clipboard!`,
         type: 'info',
       });
       setTimeout(() => setCopiedField(null), 2000);
-    } catch {
-      // Fallback if clipboard API is restricted
     }
   };
 
@@ -272,44 +292,29 @@ export const StudentPortalView = ({ showToast }) => {
     }
   }, []);
 
-  const fetchStudentData = useCallback(async () => {
+  const fetchStudentData = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
 
-      // Parallelize all student portal resources simultaneously
-      const [dashRes, profileRes, attRes, ttRes, notesRes, queriesRes] =
-        await Promise.allSettled([
-          axiosClient.get('/student-portal/dashboard'),
-          axiosClient.get('/student-portal/profile'),
-          axiosClient.get('/student-portal/attendance'),
-          axiosClient.get('/student-portal/timetable'),
-          axiosClient.get('/student-portal/notes'),
-          axiosClient.get('/student-portal/queries'),
-        ]);
-
-      if (dashRes.status === 'fulfilled' && dashRes.value.data?.success) {
-        setDashboardData(dashRes.value.data.data);
-      }
-      if (profileRes.status === 'fulfilled' && profileRes.value.data?.success) {
-        setProfileData(profileRes.value.data.data);
-      }
-      if (attRes.status === 'fulfilled' && attRes.value.data?.success) {
-        setAttendanceData(attRes.value.data.data);
-      }
-      if (ttRes.status === 'fulfilled' && ttRes.value.data?.success) {
-        setTimetableSlots(ttRes.value.data.data || []);
-      }
-      if (notesRes.status === 'fulfilled' && notesRes.value.data?.success) {
-        setNotes(notesRes.value.data.data || []);
-      }
-      if (queriesRes.status === 'fulfilled' && queriesRes.value.data?.success) {
-        setStudentQueries(queriesRes.value.data.data || []);
+      const res = await axiosClient.get('/student-portal/overview');
+      if (res.data?.success && res.data.data) {
+        const { dashboard, profile, attendance, timetable, notes: fetchedNotes, queries } = res.data.data;
+        if (dashboard) setDashboardData(dashboard);
+        if (profile) setProfileData(profile);
+        if (attendance) setAttendanceData(attendance);
+        if (Array.isArray(timetable)) setTimetableSlots(timetable);
+        if (Array.isArray(fetchedNotes)) setNotes(fetchedNotes);
+        if (Array.isArray(queries)) setStudentQueries(queries);
       }
     } catch (err) {
       console.error('Error fetching student data:', err);
       showToast?.({ message: 'Error loading student portal data', type: 'error' });
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [showToast]);
 
@@ -320,7 +325,7 @@ export const StudentPortalView = ({ showToast }) => {
   const handleRefresh = async () => {
     try {
       setRefreshing(true);
-      await fetchStudentData();
+      await fetchStudentData({ silent: true });
       showToast?.({ message: 'Portal data refreshed successfully!', type: 'success' });
     } catch {
       // Handled in fetchStudentData
@@ -423,19 +428,38 @@ export const StudentPortalView = ({ showToast }) => {
 
   const student = dashboardData?.student || user;
   const overall = attendanceData?.overall;
-  const filteredNotes = notes.filter((n) => {
-    if (!notesSearch.trim()) return true;
-    const term = notesSearch.toLowerCase();
-    return (
-      n.title.toLowerCase().includes(term) ||
-      n.subject.toLowerCase().includes(term) ||
-      n.content.toLowerCase().includes(term)
+  const filteredNotes = useMemo(() => {
+    const term = deferredNotesSearch.trim().toLowerCase();
+    if (!term) return notes;
+    return notes.filter(
+      (n) =>
+        n.title.toLowerCase().includes(term) ||
+        n.subject.toLowerCase().includes(term) ||
+        n.content.toLowerCase().includes(term)
     );
-  });
+  }, [notes, deferredNotesSearch]);
 
-  const daySchedule = [...timetableSlots.filter((s) => s.dayOfWeek === selectedDay)].sort(
-    (a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
-  );
+  const weekSchedulesByDay = useMemo(() => {
+    const grouped = {
+      Monday: [],
+      Tuesday: [],
+      Wednesday: [],
+      Thursday: [],
+      Friday: [],
+      Saturday: [],
+    };
+    for (const s of timetableSlots) {
+      if (grouped[s.dayOfWeek]) {
+        grouped[s.dayOfWeek].push(s);
+      }
+    }
+    for (const day of Object.keys(grouped)) {
+      grouped[day].sort((a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime));
+    }
+    return grouped;
+  }, [timetableSlots]);
+
+  const daySchedule = weekSchedulesByDay[selectedDay] || [];
 
   if (loading) {
     return (
@@ -1789,7 +1813,7 @@ export const StudentPortalView = ({ showToast }) => {
                   {daysOfWeek.map((day) => {
                     const isSelected = selectedDay === day;
                     const isToday = day === todayName;
-                    const count = timetableSlots.filter((s) => s.dayOfWeek === day).length;
+                    const count = (weekSchedulesByDay[day] || []).length;
 
                     return (
                       <button
@@ -1888,7 +1912,7 @@ export const StudentPortalView = ({ showToast }) => {
                     <div className="space-y-3 sm:space-y-0 sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
                       {daySchedule.map((slot, index) => {
                         const isToday = selectedDay === todayName;
-                        const timeStatus = getSlotTimeStatus(slot, isToday);
+                        const timeStatus = getSlotTimeStatus(slot, isToday, currentMinutes);
                         const duration = getSlotDuration(slot.startTime, slot.endTime);
 
                         return (
@@ -1976,9 +2000,7 @@ export const StudentPortalView = ({ showToast }) => {
             {scheduleViewMode === 'week' && (
               <div className="space-y-3 sm:space-y-4">
                 {daysOfWeek.map((day) => {
-                  const daySlots = [...timetableSlots.filter((s) => s.dayOfWeek === day)].sort(
-                    (a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
-                  );
+                  const daySlots = weekSchedulesByDay[day] || [];
                   const isToday = day === todayName;
 
                   return (
@@ -2033,7 +2055,7 @@ export const StudentPortalView = ({ showToast }) => {
                       ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
                           {daySlots.map((slot, sIdx) => {
-                            const timeStatus = getSlotTimeStatus(slot, isToday);
+                            const timeStatus = getSlotTimeStatus(slot, isToday, currentMinutes);
 
                             return (
                               <div
@@ -2148,7 +2170,7 @@ export const StudentPortalView = ({ showToast }) => {
                         <span>Read Note</span>
                       </button>
 
-                      {note.resourceUrl && (
+                      {isSafeHttpUrl(note.resourceUrl) && (
                         <a
                           href={note.resourceUrl}
                           target="_blank"
@@ -2388,7 +2410,7 @@ export const StudentPortalView = ({ showToast }) => {
               {viewingNote.content}
             </div>
 
-            {viewingNote.resourceUrl && (
+            {isSafeHttpUrl(viewingNote.resourceUrl) && (
               <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-center justify-between mb-5">
                 <span className="text-xs font-semibold text-indigo-900">
                   External Course Reference Attached

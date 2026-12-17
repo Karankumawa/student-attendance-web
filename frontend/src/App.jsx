@@ -47,6 +47,18 @@ const MainApp = () => {
     setToast(null);
   }, []);
 
+  const handleSessionConsumed = useCallback(() => {
+    setSelectedAttendanceSession(null);
+  }, []);
+
+  const handleActionHandled = useCallback(() => {
+    setStudentAction(null);
+  }, []);
+
+  const handleNoteOpened = useCallback(() => {
+    setSelectedNoteId(null);
+  }, []);
+
   if (loading) {
     return (
       <div className="min-h-screen w-full flex items-center justify-center bg-slate-900 text-white">
@@ -92,6 +104,7 @@ const MainApp = () => {
         return (
           <AttendanceView
             initialSession={selectedAttendanceSession}
+            onSessionConsumed={handleSessionConsumed}
             showToast={showToast}
             setActiveView={setActiveView}
           />
@@ -103,7 +116,7 @@ const MainApp = () => {
           <StudentsView
             showToast={showToast}
             initialAction={studentAction}
-            onActionHandled={() => setStudentAction(null)}
+            onActionHandled={handleActionHandled}
           />
         );
       case 'queries':
@@ -123,7 +136,7 @@ const MainApp = () => {
           <NotesView
             showToast={showToast}
             initialNoteId={selectedNoteId}
-            onNoteOpened={() => setSelectedNoteId(null)}
+            onNoteOpened={handleNoteOpened}
           />
         );
       default:

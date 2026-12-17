@@ -70,7 +70,22 @@ const hasStaticBuild = fs.existsSync(distPath);
 
 if (hasStaticBuild) {
   console.log('[Static] Serving frontend static assets from ../frontend/dist');
-  app.use(express.static(distPath));
+  app.use(
+    '/assets',
+    express.static(path.join(distPath, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+    })
+  );
+  app.use(
+    express.static(distPath, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    })
+  );
 }
 
 // Root API Welcome & Health Route (Serves frontend SPA if HTML requested and dist exists, otherwise JSON)

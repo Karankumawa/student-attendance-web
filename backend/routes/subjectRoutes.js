@@ -93,9 +93,9 @@ router.get('/:id', async (req, res) => {
  */
 router.post('/', requireAdmin, async (req, res) => {
   try {
-    const { name, code, department, semester, academicYear, credits, description } = req.body;
+    const { name, code, department, semester, academicYear, credits, description } = req.body || {};
 
-    if (!name || name.trim() === '') {
+    if (typeof name !== 'string' || name.trim() === '') {
       return res.status(400).json({
         success: false,
         message: 'Subject/Course name is required',
@@ -103,15 +103,17 @@ router.post('/', requireAdmin, async (req, res) => {
     }
 
     const trimmedName = name.trim();
-    const targetSemester = semester ? semester.trim() : 'Semester 1';
-    const targetDept = department ? department.trim() : 'Computer Science & Engineering';
+    const targetSemester = typeof semester === 'string' && semester.trim() ? semester.trim() : 'Semester 1';
+    const targetDept = typeof department === 'string' && department.trim() ? department.trim() : 'Computer Science & Engineering';
 
     // Check for duplicate in same department & semester
     const duplicate = await Subject.findOne({
       name: new RegExp(`^${escapeRegex(trimmedName)}$`, 'i'),
       semester: targetSemester,
       department: targetDept,
-    });
+    })
+      .select('_id')
+      .lean();
 
     if (duplicate) {
       return res.status(400).json({
@@ -130,12 +132,15 @@ router.post('/', requireAdmin, async (req, res) => {
 
     const newSubject = new Subject({
       name: trimmedName,
-      code: code ? code.trim().toUpperCase() : '',
+      code: typeof code === 'string' ? code.trim().toUpperCase() : '',
       department: targetDept,
       semester: targetSemester,
-      academicYear: academicYear ? academicYear.trim() : new Date().getFullYear().toString(),
+      academicYear:
+        typeof academicYear === 'string' && academicYear.trim()
+          ? academicYear.trim()
+          : new Date().getFullYear().toString(),
       credits: parsedCredits,
-      description: description ? description.trim() : '',
+      description: typeof description === 'string' ? description.trim() : '',
     });
 
     await newSubject.save();
@@ -169,7 +174,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const { name, code, department, semester, academicYear, credits, description } = req.body;
+    const { name, code, department, semester, academicYear, credits, description } = req.body || {};
     const subject = await Subject.findById(req.params.id);
 
     if (!subject) {
@@ -179,9 +184,16 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const targetName = name !== undefined && name.trim() !== '' ? name.trim() : subject.name;
-    const targetSemester = semester !== undefined ? semester.trim() : subject.semester;
-    const targetDept = department !== undefined ? department.trim() : subject.department;
+    if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
+      return res.status(400).json({
+        success: false,
+        message: 'Subject/Course name cannot be empty',
+      });
+    }
+
+    const targetName = typeof name === 'string' ? name.trim() : subject.name;
+    const targetSemester = typeof semester === 'string' && semester.trim() ? semester.trim() : subject.semester;
+    const targetDept = typeof department === 'string' && department.trim() ? department.trim() : subject.department;
 
     if (
       targetName !== subject.name ||
@@ -194,7 +206,9 @@ router.put('/:id', requireAdmin, async (req, res) => {
         name: new RegExp(`^${escapeRegex(targetName)}$`, 'i'),
         semester: targetSemester,
         department: targetDept,
-      });
+      })
+        .select('_id')
+        .lean();
 
       if (duplicate) {
         return res.status(400).json({
@@ -208,8 +222,10 @@ router.put('/:id', requireAdmin, async (req, res) => {
     subject.semester = targetSemester;
     subject.department = targetDept;
 
-    if (code !== undefined) subject.code = code ? code.trim().toUpperCase() : '';
-    if (academicYear !== undefined) subject.academicYear = academicYear.trim();
+    if (code !== undefined) subject.code = typeof code === 'string' ? code.trim().toUpperCase() : '';
+    if (academicYear !== undefined && typeof academicYear === 'string') {
+      subject.academicYear = academicYear.trim();
+    }
     if (credits !== undefined) {
       const parsedCredits = Number(credits);
       if (!Number.isFinite(parsedCredits) || parsedCredits < 1 || parsedCredits > 10) {
@@ -220,7 +236,9 @@ router.put('/:id', requireAdmin, async (req, res) => {
       }
       subject.credits = parsedCredits;
     }
-    if (description !== undefined) subject.description = description.trim();
+    if (description !== undefined) {
+      subject.description = typeof description === 'string' ? description.trim() : '';
+    }
 
     await subject.save();
 
@@ -253,7 +271,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const subject = await Subject.findById(req.params.id);
+    const subject = await Subject.findByIdAndDelete(req.params.id);
 
     if (!subject) {
       return res.status(404).json({
@@ -262,12 +280,9 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const subjectName = subject.name;
-    await Subject.findByIdAndDelete(req.params.id);
-
     return res.status(200).json({
       success: true,
-      message: `Subject "${subjectName}" removed successfully from database!`,
+      message: `Subject "${subject.name}" removed successfully from database!`,
     });
   } catch (error) {
     console.error('[Subject DELETE Error]:', error);

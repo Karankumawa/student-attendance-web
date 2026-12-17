@@ -79,6 +79,7 @@ const studentQuerySchema = new mongoose.Schema(
   }
 );
 
+studentQuerySchema.index({ createdAt: -1 });
 studentQuerySchema.index({ studentId: 1, createdAt: -1 });
 studentQuerySchema.index({ status: 1, createdAt: -1 });
 studentQuerySchema.index({ rollNumber: 1 });

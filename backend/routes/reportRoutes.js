@@ -5,7 +5,8 @@ const Student = require('../models/Student');
 const Timetable = require('../models/Timetable');
 const Subject = require('../models/Subject');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
-const { getLocalDateString } = require('../utils/timeHelper');
+const { isValidDateFormat } = require('../utils/timeHelper');
+const { buildSessionLookups, filterSessionsForStudents } = require('../utils/attendanceHelper');
 
 const router = express.Router();
 
@@ -55,7 +56,11 @@ const buildReportFilter = (query) => {
   let monthDays = [];
 
   if (period === 'day' || period === 'month') {
-    const yyyy = resolvedYear || String(new Date().getFullYear());
+    const parsedYearNum = parseInt(resolvedYear, 10);
+    const yyyyNum = Number.isInteger(parsedYearNum) && parsedYearNum >= 1900 && parsedYearNum <= 2100
+      ? parsedYearNum
+      : new Date().getFullYear();
+    const yyyy = String(yyyyNum);
     resolvedYear = yyyy;
     const rawMonthNum = resolvedMonth ? parseInt(resolvedMonth, 10) : new Date().getMonth() + 1;
     const monthNum = Number.isInteger(rawMonthNum) && rawMonthNum >= 1 && rawMonthNum <= 12
@@ -64,7 +69,6 @@ const buildReportFilter = (query) => {
     const mm = String(monthNum).padStart(2, '0');
     resolvedMonth = mm;
 
-    const yyyyNum = parseInt(yyyy, 10);
     daysInMonth = new Date(yyyyNum, monthNum, 0).getDate();
     const startDateOfMonth = `${yyyy}-${mm}-01`;
     const endDateOfMonth = `${yyyy}-${mm}-${String(daysInMonth).padStart(2, '0')}`;
@@ -82,10 +86,10 @@ const buildReportFilter = (query) => {
       period === 'day'
         ? `Day-wise: ${monthName} ${yyyy}`
         : `Month-wise: ${monthName} ${yyyy}`;
-  } else if (startDate && endDate) {
+  } else if (startDate && endDate && isValidDateFormat(startDate) && isValidDateFormat(endDate) && startDate <= endDate) {
     attendanceQuery.date = { $gte: startDate, $lte: endDate };
     periodLabel = `Custom Range: ${startDate} to ${endDate}`;
-  } else if (year && year !== 'All') {
+  } else if (year && year !== 'All' && /^\d{4}$/.test(String(year))) {
     attendanceQuery.date = { $gte: `${year}-01-01`, $lte: `${year}-12-31` };
     periodLabel = `Academic Year ${year}`;
   }
@@ -129,25 +133,11 @@ const computeReportData = async (
   ]);
 
   // Pre-index session records into fast lookup maps: O(S * R) setup vs O(N * S * R) repeated search
-  const sessionLookups = sessions.map((sess) => {
-    const statusByStudentId = new Map();
-    const statusByRoll = new Map();
-    const sessionSem = (sess.semester || '').trim().toLowerCase();
-
-    for (const rec of sess.records || []) {
-      if (rec.studentId) statusByStudentId.set(String(rec.studentId), rec.status);
-      if (rec.rollNumber) statusByRoll.set(String(rec.rollNumber).toUpperCase(), rec.status);
-    }
-
-    return {
-      date: sess.date,
-      subject: sess.subject,
-      semester: sess.semester,
-      sessionSem,
-      statusByStudentId,
-      statusByRoll,
-    };
-  });
+  let sessionLookups = buildSessionLookups(sessions);
+  if (filters.department && filters.department !== 'All') {
+    sessionLookups = filterSessionsForStudents(sessionLookups, students);
+  }
+  const relevantSessions = sessionLookups.map((s) => s.raw);
 
   // Map student attendance scoped specifically to each student with O(1) record lookups
   const studentReports = students.map((student, index) => {
@@ -208,7 +198,12 @@ const computeReportData = async (
         statusLabel = `Warning (${percentage}%)`;
       }
       isDefaulter = percentage < minAttendance;
-      classesNeededFor75 = Math.max(0, Math.ceil((minAttendance / 100) * totalClasses) - attended);
+      if (isDefaulter && minAttendance < 100) {
+        classesNeededFor75 = Math.max(
+          0,
+          Math.ceil((minAttendance * totalClasses - 100 * attended) / (100 - minAttendance))
+        );
+      }
     }
 
     const dailyAttendance =
@@ -287,12 +282,12 @@ const computeReportData = async (
   return {
     students: filteredStudents,
     allStudents: studentReports,
-    sessions,
+    sessions: relevantSessions,
     meta,
     stats: {
       totalStudents,
       matchedStudents: filteredStudents.length,
-      totalSessions: sessions.length,
+      totalSessions: relevantSessions.length,
       overallAvg,
       defaultersCount,
       eligibleCount,
@@ -314,7 +309,7 @@ const computeReportData = async (
 router.get('/filters', async (req, res) => {
   try {
     const [
-      distinctDates,
+      yearAgg,
       totalRecordsInDb,
       departments,
       semesters,
@@ -322,7 +317,10 @@ router.get('/filters', async (req, res) => {
       attendanceSubjects,
       timetableSubjects,
     ] = await Promise.all([
-      Attendance.distinct('date'),
+      Attendance.aggregate([
+        { $project: { y: { $substrCP: [{ $ifNull: ['$date', ''] }, 0, 4] } } },
+        { $group: { _id: '$y' } },
+      ]),
       Attendance.countDocuments(),
       Student.distinct('department'),
       Student.distinct('semester'),
@@ -331,13 +329,9 @@ router.get('/filters', async (req, res) => {
       Timetable.distinct('subject'),
     ]);
 
-    const dbYears = Array.from(
-      new Set(
-        distinctDates
-          .map((d) => (d ? String(d).slice(0, 4) : null))
-          .filter((y) => y && /^\d{4}$/.test(y))
-      )
-    );
+    const dbYears = yearAgg
+      .map((entry) => entry._id)
+      .filter((y) => y && /^\d{4}$/.test(y));
 
     const currentYear = new Date().getFullYear();
     const standardYears = [
@@ -405,7 +399,10 @@ router.get('/preview', async (req, res) => {
   try {
     const { year, semester, department, subject, reportType, minAttendance, startDate, endDate, reportPeriod, date, month } = req.query;
 
-    const threshold = minAttendance ? Number(minAttendance) : 75;
+    const parsedThreshold = minAttendance !== undefined ? Number(minAttendance) : 75;
+    const threshold = Number.isFinite(parsedThreshold)
+      ? Math.min(100, Math.max(0, parsedThreshold))
+      : 75;
     const { students, stats, sessions, meta } = await computeReportData(
       { year, semester, department, subject, startDate, endDate, reportPeriod, date, month },
       reportType || 'all',
@@ -456,7 +453,10 @@ router.get('/preview', async (req, res) => {
 router.get('/export-excel', async (req, res) => {
   try {
     const { year, semester, department, subject, reportType, minAttendance, startDate, endDate, reportPeriod, date, month } = req.query;
-    const threshold = minAttendance ? Number(minAttendance) : 75;
+    const parsedThreshold = minAttendance !== undefined ? Number(minAttendance) : 75;
+    const threshold = Number.isFinite(parsedThreshold)
+      ? Math.min(100, Math.max(0, parsedThreshold))
+      : 75;
 
     const { students, allStudents, sessions, stats, meta } = await computeReportData(
       { year, semester, department, subject, startDate, endDate, reportPeriod, date, month },
@@ -466,8 +466,8 @@ router.get('/export-excel', async (req, res) => {
 
     const workbook = XLSX.utils.book_new();
     const formattedDate = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-    const safeYear = year && year !== 'All' ? year : 'AllYears';
-    const safeSem = semester && semester !== 'All' ? semester.replace(/\s+/g, '_') : 'AllSem';
+    const safeYear = year && year !== 'All' ? String(year).replace(/[^A-Za-z0-9_-]/g, '') : 'AllYears';
+    const safeSem = semester && semester !== 'All' ? String(semester).replace(/\s+/g, '_').replace(/[^A-Za-z0-9_-]/g, '') : 'AllSem';
 
     // ----------------------------------------------------
     // Scenario A: DAY-WISE EXCEL REPORT (Every day of selected month for every student)

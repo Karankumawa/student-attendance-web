@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, useDeferredValue } from 'react';
 import {
   FileSpreadsheet,
   Download,
@@ -111,6 +111,8 @@ export const ReportsView = ({ showToast }) => {
     dayAbsentCount: 0,
   });
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+  const previewRequestIdRef = useRef(0);
 
   // Report Preview Modal state
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -135,6 +137,7 @@ export const ReportsView = ({ showToast }) => {
   }, []);
 
   const fetchReportPreview = useCallback(async () => {
+    const requestId = ++previewRequestIdRef.current;
     setLoading(true);
     try {
       const res = await axiosClient.get('/reports/preview', {
@@ -149,6 +152,8 @@ export const ReportsView = ({ showToast }) => {
           month: reportPeriod === 'month' || reportPeriod === 'day' ? selectedMonth : undefined,
         },
       });
+
+      if (requestId !== previewRequestIdRef.current) return;
 
       if (res.data?.success) {
         setStudents(res.data.students || []);
@@ -167,6 +172,7 @@ export const ReportsView = ({ showToast }) => {
         );
       }
     } catch (err) {
+      if (requestId !== previewRequestIdRef.current) return;
       console.error('Failed to load report preview:', err);
       if (showToast) {
         showToast({
@@ -175,7 +181,9 @@ export const ReportsView = ({ showToast }) => {
         });
       }
     } finally {
-      setLoading(false);
+      if (requestId === previewRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [
     selectedYear,
@@ -279,15 +287,16 @@ export const ReportsView = ({ showToast }) => {
 
   // Filter students by local search query
   const filteredStudents = useMemo(() => {
+    const q = deferredSearchTerm.trim().toLowerCase();
+    if (!q) return students;
     return students.filter((s) => {
-      const q = searchTerm.toLowerCase();
       return (
         s.name.toLowerCase().includes(q) ||
         s.rollNumber.toLowerCase().includes(q) ||
         (s.registrationId && s.registrationId.toLowerCase().includes(q))
       );
     });
-  }, [students, searchTerm]);
+  }, [students, deferredSearchTerm]);
 
   // Stable audit code & generation date for preview rendering
   const auditReportCode = useMemo(() => {
@@ -335,7 +344,7 @@ export const ReportsView = ({ showToast }) => {
   const generateThemedHtmlContent = useCallback(() => {
     const theme = REPORT_THEME;
     const genTimestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-    const reportId = `SNITN/ATT/${selectedYear || 'AUDIT'}/${Math.floor(1000 + Math.random() * 9000)}`;
+    const reportId = auditReportCode;
 
     const themeStyles = {
       primary: '#1e3a8a',
@@ -471,7 +480,7 @@ export const ReportsView = ({ showToast }) => {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Shrinathji Institute of Technology & Engineering (SNITN) - ${periodHeading}</title>
+  <title>Shrinathji Institute of Technology & Engineering (SNITN) - ${escapeHtml(periodHeading)}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
@@ -809,8 +818,8 @@ export const ReportsView = ({ showToast }) => {
           </div>
         </div>
         <div class="report-badge">
-          <span class="report-tag">${scopeBadge}</span>
-          <div class="report-id">${reportId}</div>
+          <span class="report-tag">${escapeHtml(scopeBadge)}</span>
+          <div class="report-id">${escapeHtml(reportId)}</div>
         </div>
       </div>
     </div>
@@ -818,27 +827,27 @@ export const ReportsView = ({ showToast }) => {
     <div class="metadata-strip">
       <div class="meta-item">
         <strong>Report Scope</strong>
-        <span>${reportPeriod === 'day' ? `Day-wise (${monthLabel} ${effectiveYear})` : reportPeriod === 'month' ? `Month (${monthLabel})` : 'Full Session'}</span>
+        <span>${escapeHtml(reportPeriod === 'day' ? `Day-wise (${monthLabel} ${effectiveYear})` : reportPeriod === 'month' ? `Month (${monthLabel} ${effectiveYear})` : 'Full Session')}</span>
       </div>
       <div class="meta-item">
         <strong>Academic Year</strong>
-        <span>Year ${selectedYear}</span>
+        <span>Year ${escapeHtml(reportPeriod === 'day' || reportPeriod === 'month' ? effectiveYear : selectedYear)}</span>
       </div>
       <div class="meta-item">
         <strong>Semester</strong>
-        <span>${selectedSemester}</span>
+        <span>${escapeHtml(selectedSemester)}</span>
       </div>
       <div class="meta-item">
         <strong>Department</strong>
-        <span>${selectedDepartment}</span>
+        <span>${escapeHtml(selectedDepartment)}</span>
       </div>
       <div class="meta-item">
         <strong>Subject Focus</strong>
-        <span>${selectedSubject}</span>
+        <span>${escapeHtml(selectedSubject)}</span>
       </div>
       <div class="meta-item">
         <strong>Audit Date</strong>
-        <span>${genTimestamp}</span>
+        <span>${escapeHtml(genTimestamp)}</span>
       </div>
     </div>
 
@@ -924,7 +933,7 @@ export const ReportsView = ({ showToast }) => {
       <div class="sig-col">
         <div class="sig-line">Prepared & Verified</div>
         <div class="sig-title">Faculty In-Charge</div>
-        <div class="sig-dept">Department of ${selectedDepartment === 'All' ? 'Engineering' : selectedDepartment}</div>
+        <div class="sig-dept">Department of ${escapeHtml(selectedDepartment === 'All' ? 'Engineering' : selectedDepartment)}</div>
       </div>
       <div class="sig-col">
         <div class="seal-stamp">
@@ -944,6 +953,7 @@ export const ReportsView = ({ showToast }) => {
 </body>
 </html>`;
   }, [
+    auditReportCode,
     filteredStudents,
     minAttendance,
     selectedDepartment,
@@ -1009,7 +1019,9 @@ export const ReportsView = ({ showToast }) => {
         printWindow.document.close();
         printWindow.focus();
         setTimeout(() => {
-          printWindow.print();
+          if (!printWindow.closed) {
+            printWindow.print();
+          }
         }, 500);
       } else {
         window.print();
@@ -1233,7 +1245,7 @@ export const ReportsView = ({ showToast }) => {
                 <span>
                   Aggregating Monthly Compliance for:{' '}
                   <strong className="text-indigo-900">
-                    {monthLabel} {selectedYear}
+                    {monthLabel} {effectiveYear}
                   </strong>
                 </span>
               </div>

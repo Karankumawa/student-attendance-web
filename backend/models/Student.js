@@ -98,7 +98,8 @@ studentSchema.pre('validate', function () {
   }
 });
 
-studentSchema.index({ semester: 1, department: 1 });
+studentSchema.index({ semester: 1, department: 1, rollNumber: 1 });
+studentSchema.index({ semester: 1, rollNumber: 1 });
 studentSchema.index({ registrationId: 1 });
 studentSchema.index({ userId: 1 });
 studentSchema.index({ email: 1 });

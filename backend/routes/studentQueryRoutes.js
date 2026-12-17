@@ -1,33 +1,25 @@
 const express = require('express');
 const StudentQuery = require('../models/StudentQuery');
-const Student = require('../models/Student');
-const User = require('../models/User');
 const { protect, requireAdmin, requireStudent } = require('../middleware/authMiddleware');
 const { escapeRegex } = require('../utils/regexHelper');
 const { isValidObjectId } = require('../utils/validationHelper');
+const { getStudentProfile } = require('../utils/studentHelper');
 
 const router = express.Router();
 
-// Helper to get authenticated student profile
-const getStudentProfile = async (userId, studentId) => {
-  if (studentId) {
-    const student = await Student.findById(studentId);
-    if (student) return student;
+// Single-pass aggregation for query counts across statuses
+const getQueryStats = async () => {
+  const agg = await StudentQuery.aggregate([
+    { $group: { _id: '$status', count: { $sum: 1 } } },
+  ]);
+  const stats = { total: 0, pending: 0, reviewed: 0, resolved: 0 };
+  for (const row of agg) {
+    stats.total += row.count;
+    if (row._id === 'Pending') stats.pending = row.count;
+    else if (row._id === 'Reviewed') stats.reviewed = row.count;
+    else if (row._id === 'Resolved') stats.resolved = row.count;
   }
-  const byUser = await Student.findOne({ userId });
-  if (byUser) return byUser;
-
-  const user = await User.findById(userId);
-  if (user) {
-    if (user.studentId) {
-      const byUserStudentId = await Student.findById(user.studentId);
-      if (byUserStudentId) return byUserStudentId;
-    }
-    if (user.email) {
-      return Student.findOne({ email: user.email });
-    }
-  }
-  return null;
+  return stats;
 };
 
 // All routes require authentication
@@ -40,7 +32,7 @@ router.use(protect);
  */
 router.post('/', requireStudent, async (req, res) => {
   try {
-    const student = await getStudentProfile(req.user._id, req.user.studentId);
+    const student = await getStudentProfile(req.user);
     if (!student) {
       return res.status(404).json({
         success: false,
@@ -48,23 +40,23 @@ router.post('/', requireStudent, async (req, res) => {
       });
     }
 
-    const { fieldToChange, requestedChange, reason, message } = req.body;
+    const { fieldToChange, requestedChange, reason, message } = req.body || {};
 
-    if (!fieldToChange || !fieldToChange.trim()) {
+    if (typeof fieldToChange !== 'string' || !fieldToChange.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Please specify which field or detail you want to change',
       });
     }
 
-    if (!requestedChange || !requestedChange.trim()) {
+    if (typeof requestedChange !== 'string' || !requestedChange.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Please specify what you want to change (new value / requested change)',
       });
     }
 
-    if (!reason || !reason.trim()) {
+    if (typeof reason !== 'string' || !reason.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Please provide a reason why you need this change',
@@ -83,7 +75,7 @@ router.post('/', requireStudent, async (req, res) => {
       fieldToChange: fieldToChange.trim(),
       requestedChange: requestedChange.trim(),
       reason: reason.trim(),
-      message: message ? message.trim() : '',
+      message: typeof message === 'string' ? message.trim() : '',
       status: 'Pending',
     });
 
@@ -111,7 +103,7 @@ router.post('/', requireStudent, async (req, res) => {
  */
 router.get('/my-queries', requireStudent, async (req, res) => {
   try {
-    const student = await getStudentProfile(req.user._id, req.user.studentId);
+    const student = await getStudentProfile(req.user);
     if (!student) {
       return res.status(404).json({
         success: false,
@@ -151,16 +143,11 @@ router.get('/my-queries', requireStudent, async (req, res) => {
  */
 router.get('/stats', requireAdmin, async (req, res) => {
   try {
-    const [total, pending, reviewed, resolved] = await Promise.all([
-      StudentQuery.countDocuments(),
-      StudentQuery.countDocuments({ status: 'Pending' }),
-      StudentQuery.countDocuments({ status: 'Reviewed' }),
-      StudentQuery.countDocuments({ status: 'Resolved' }),
-    ]);
+    const stats = await getQueryStats();
 
     return res.status(200).json({
       success: true,
-      stats: { total, pending, reviewed, resolved },
+      stats,
     });
   } catch (error) {
     console.error('[Admin Query Stats Error]:', error);
@@ -194,7 +181,7 @@ router.get('/', requireAdmin, async (req, res) => {
       filter.semester = semester;
     }
 
-    if (search && search.trim() !== '') {
+    if (search && typeof search === 'string' && search.trim() !== '') {
       const searchRegex = new RegExp(escapeRegex(search.trim()), 'i');
       filter.$or = [
         { studentName: searchRegex },
@@ -208,26 +195,18 @@ router.get('/', requireAdmin, async (req, res) => {
       ];
     }
 
-    const [queries, totalCount, pendingCount, reviewedCount, resolvedCount] = await Promise.all([
+    const [queries, stats] = await Promise.all([
       StudentQuery.find(filter)
         .populate('studentId', 'name firstName lastName rollNumber department semester email phone dob gender address guardianName guardianPhone bloodGroup registrationId')
         .sort({ createdAt: -1 })
         .lean(),
-      StudentQuery.countDocuments(),
-      StudentQuery.countDocuments({ status: 'Pending' }),
-      StudentQuery.countDocuments({ status: 'Reviewed' }),
-      StudentQuery.countDocuments({ status: 'Resolved' }),
+      getQueryStats(),
     ]);
 
     return res.status(200).json({
       success: true,
       count: queries.length,
-      stats: {
-        total: totalCount,
-        pending: pendingCount,
-        reviewed: reviewedCount,
-        resolved: resolvedCount,
-      },
+      stats,
       data: queries,
     });
   } catch (error) {
@@ -275,15 +254,17 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
     }
 
     if (adminResponse !== undefined) {
-      query.adminResponse = adminResponse.trim();
+      query.adminResponse = String(adminResponse || '').trim();
     }
 
     await query.save();
+    const stats = status ? await getQueryStats() : undefined;
 
     return res.status(200).json({
       success: true,
       message: `Query marked as ${query.status} successfully`,
       data: query,
+      ...(stats ? { stats } : {}),
     });
   } catch (error) {
     console.error('[Admin Query Status Error]:', error);
@@ -309,7 +290,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const query = await StudentQuery.findById(req.params.id);
+    const query = await StudentQuery.findByIdAndDelete(req.params.id);
 
     if (!query) {
       return res.status(404).json({
@@ -318,11 +299,12 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    await StudentQuery.findByIdAndDelete(req.params.id);
+    const stats = await getQueryStats();
 
     return res.status(200).json({
       success: true,
       message: 'Student query / message deleted successfully from database',
+      stats,
     });
   } catch (error) {
     console.error('[Admin Query DELETE Error]:', error);

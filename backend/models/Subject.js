@@ -46,6 +46,7 @@ const subjectSchema = new mongoose.Schema(
 );
 
 subjectSchema.index({ semester: 1, department: 1 });
+subjectSchema.index({ semester: 1, name: 1 });
 subjectSchema.index({ code: 1 });
 subjectSchema.index({ name: 1, semester: 1, department: 1 });
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   CalendarClock,
   Plus,
@@ -82,6 +82,7 @@ export const TimetableView = ({ showToast, setActiveView, setSelectedAttendanceS
 
   // Delete Target State
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const fetchRequestIdRef = useRef(0);
 
   const fetchSubjectsFromDB = useCallback(async () => {
     try {
@@ -95,25 +96,33 @@ export const TimetableView = ({ showToast, setActiveView, setSelectedAttendanceS
   }, []);
 
   const fetchTimetable = useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     try {
       setLoading(true);
-      const query = selectedSemester !== 'All' ? `?semester=${encodeURIComponent(selectedSemester)}` : '';
-      const res = await axiosClient.get(`/timetable${query}`);
+      const params = selectedSemester !== 'All' ? { semester: selectedSemester } : undefined;
+      const res = await axiosClient.get('/timetable', { params });
+      if (requestId !== fetchRequestIdRef.current) return;
       if (res.data.success) {
         setSlots(res.data.data || []);
       }
     } catch (err) {
+      if (requestId !== fetchRequestIdRef.current) return;
       console.error('Error fetching timetable:', err);
       showToast?.({ message: 'Failed to load timetable', type: 'error' });
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedSemester, showToast]);
 
   useEffect(() => {
-    fetchTimetable();
     fetchSubjectsFromDB();
-  }, [fetchTimetable, fetchSubjectsFromDB]);
+  }, [fetchSubjectsFromDB]);
+
+  useEffect(() => {
+    fetchTimetable();
+  }, [fetchTimetable]);
 
   const openAddModal = (day) => {
     setEditingSlot(null);
@@ -207,12 +216,24 @@ export const TimetableView = ({ showToast, setActiveView, setSelectedAttendanceS
     setActiveView('attendance');
   };
 
-  // Group slots by day and sort chronologically
-  const daySlots = useMemo(() => {
-    return slots
-      .filter((s) => s.dayOfWeek === selectedDay)
-      .sort((a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime));
-  }, [slots, selectedDay]);
+  // Pre-group and chronologically sort slots per day once when slots change
+  const slotsByDay = useMemo(() => {
+    const grouped = {};
+    for (const day of DAYS_OF_WEEK) {
+      grouped[day] = [];
+    }
+    for (const s of slots) {
+      if (grouped[s.dayOfWeek]) {
+        grouped[s.dayOfWeek].push(s);
+      }
+    }
+    for (const day of DAYS_OF_WEEK) {
+      grouped[day].sort((a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime));
+    }
+    return grouped;
+  }, [slots]);
+
+  const daySlots = slotsByDay[selectedDay] || [];
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
@@ -303,7 +324,7 @@ export const TimetableView = ({ showToast, setActiveView, setSelectedAttendanceS
             {DAYS_OF_WEEK.map((day) => {
               const isSelected = selectedDay === day;
               const isToday = day === todayName;
-              const count = slots.filter((s) => s.dayOfWeek === day).length;
+              const count = (slotsByDay[day] || []).length;
 
               return (
                 <button
@@ -466,9 +487,7 @@ export const TimetableView = ({ showToast, setActiveView, setSelectedAttendanceS
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             {DAYS_OF_WEEK.map((day) => {
-              const daySlotsForMatrix = [...slots.filter((s) => s.dayOfWeek === day)].sort(
-                (a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
-              );
+              const daySlotsForMatrix = slotsByDay[day] || [];
               const isToday = day === todayName;
               return (
                 <div
@@ -709,6 +728,9 @@ export const TimetableView = ({ showToast, setActiveView, setSelectedAttendanceS
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer"
                     >
                       <option value="">-- Choose Subject for {formData.semester} --</option>
+                      {formData.subject && !semesterSubjects.some((s) => s.name === formData.subject) && (
+                        <option value={formData.subject}>{formData.subject} (Current)</option>
+                      )}
                       {semesterSubjects.map((s) => (
                         <option key={s._id || s.name} value={s.name}>
                           {s.code ? `${s.code} : ` : ''}{s.name} ({s.credits || 3} Credits)

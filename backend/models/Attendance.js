@@ -53,8 +53,8 @@ const attendanceSchema = new mongoose.Schema(
 
 // Compound index on date, subject, and semester to quickly find or upsert a session
 attendanceSchema.index({ date: 1, subject: 1, semester: 1 }, { unique: true });
-attendanceSchema.index({ date: -1 });
-attendanceSchema.index({ semester: 1 });
+attendanceSchema.index({ date: -1, createdAt: -1 });
+attendanceSchema.index({ semester: 1, date: -1, createdAt: -1 });
 attendanceSchema.index({ semester: 1, subject: 1, date: -1 });
 attendanceSchema.index({ 'records.studentId': 1 });
 attendanceSchema.index({ 'records.rollNumber': 1 });

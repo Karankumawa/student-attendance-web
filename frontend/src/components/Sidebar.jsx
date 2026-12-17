@@ -56,13 +56,20 @@ export const Sidebar = ({ activeView, setActiveView, isMobileOpen, setIsMobileOp
         fetchPendingQueries();
       }
     };
-    window.addEventListener('queries:updated', fetchPendingQueries);
+    const handleQueriesUpdated = (event) => {
+      if (event?.detail?.pending !== undefined) {
+        setPendingCount(event.detail.pending);
+        return;
+      }
+      fetchPendingQueries();
+    };
+    window.addEventListener('queries:updated', handleQueriesUpdated);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       isMounted = false;
       clearInterval(interval);
-      window.removeEventListener('queries:updated', fetchPendingQueries);
+      window.removeEventListener('queries:updated', handleQueriesUpdated);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);

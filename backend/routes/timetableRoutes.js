@@ -53,9 +53,18 @@ router.get('/', async (req, res) => {
  */
 router.post('/', requireAdmin, async (req, res) => {
   try {
-    const { dayOfWeek, startTime, endTime, subject, semester, roomNumber } = req.body;
+    const { dayOfWeek, startTime, endTime, subject, semester, roomNumber } = req.body || {};
 
-    if (!dayOfWeek || !startTime || !endTime || !subject) {
+    if (
+      typeof dayOfWeek !== 'string' ||
+      typeof startTime !== 'string' ||
+      typeof endTime !== 'string' ||
+      typeof subject !== 'string' ||
+      !dayOfWeek.trim() ||
+      !startTime.trim() ||
+      !endTime.trim() ||
+      !subject.trim()
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Day of week, start time, end time, and subject are required',
@@ -70,10 +79,10 @@ router.post('/', requireAdmin, async (req, res) => {
       });
     }
 
-    const targetSemester = semester ? semester.trim() : 'Semester 1';
+    const targetSemester = typeof semester === 'string' && semester.trim() ? semester.trim() : 'Semester 1';
     const cleanStartTime = startTime.trim();
     const cleanEndTime = endTime.trim();
-    const cleanRoom = roomNumber ? roomNumber.trim() : 'Room 101';
+    const cleanRoom = typeof roomNumber === 'string' && roomNumber.trim() ? roomNumber.trim() : 'Room 101';
 
     if (!isValidTimeFormat(cleanStartTime) || !isValidTimeFormat(cleanEndTime)) {
       return res.status(400).json({
@@ -94,10 +103,18 @@ router.post('/', requireAdmin, async (req, res) => {
 
     // Check for semester conflict, room conflict, and subject existence in parallel
     const cleanSubject = subject.trim();
-    const [semesterSlots, roomSlots, totalSubjectsInDb] = await Promise.all([
+    const [semesterSlots, roomSlots, anySubjectInDb, matchingSubjectDoc] = await Promise.all([
       Timetable.find({ dayOfWeek, semester: targetSemester }).lean(),
-      Timetable.find({ dayOfWeek, roomNumber: cleanRoom }).lean(),
-      Subject.countDocuments(),
+      Timetable.find({
+        dayOfWeek,
+        roomNumber: new RegExp(`^${escapeRegex(cleanRoom)}$`, 'i'),
+      }).lean(),
+      Subject.findOne().select('_id').lean(),
+      Subject.findOne({
+        name: new RegExp(`^${escapeRegex(cleanSubject)}$`, 'i'),
+      })
+        .select('_id')
+        .lean(),
     ]);
 
     for (const s of semesterSlots) {
@@ -123,23 +140,18 @@ router.post('/', requireAdmin, async (req, res) => {
     }
 
     // Verify that the subject exists in Subject & Course Management
-    if (totalSubjectsInDb > 0) {
-      const subjectDoc = await Subject.findOne({
-        name: new RegExp(`^${escapeRegex(cleanSubject)}$`, 'i'),
-      }).select('_id').lean();
-      if (!subjectDoc) {
-        return res.status(400).json({
-          success: false,
-          message: `Cannot schedule class: "${cleanSubject}" is not registered in Subject & Course Management. Please add this subject first in Subject Management.`,
-        });
-      }
+    if (anySubjectInDb && !matchingSubjectDoc) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot schedule class: "${cleanSubject}" is not registered in Subject & Course Management. Please add this subject first in Subject Management.`,
+      });
     }
 
     const newSlot = new Timetable({
       dayOfWeek,
       startTime: cleanStartTime,
       endTime: cleanEndTime,
-      subject: subject.trim(),
+      subject: cleanSubject,
       semester: targetSemester,
       roomNumber: cleanRoom,
     });
@@ -183,11 +195,11 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const { dayOfWeek, startTime, endTime, subject, semester, roomNumber } = req.body;
+    const { dayOfWeek, startTime, endTime, subject, semester, roomNumber } = req.body || {};
 
-    if (dayOfWeek) {
+    if (dayOfWeek !== undefined) {
       const validDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      if (!validDays.includes(dayOfWeek)) {
+      if (typeof dayOfWeek !== 'string' || !validDays.includes(dayOfWeek)) {
         return res.status(400).json({
           success: false,
           message: `Invalid dayOfWeek. Must be one of: ${validDays.join(', ')}`,
@@ -195,11 +207,23 @@ router.put('/:id', requireAdmin, async (req, res) => {
       }
     }
 
+    if (subject !== undefined && (typeof subject !== 'string' || !subject.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Subject name cannot be empty',
+      });
+    }
+
     const checkDay = dayOfWeek || slot.dayOfWeek;
-    const checkSem = semester ? semester.trim() : slot.semester;
-    const checkStart = startTime ? startTime.trim() : slot.startTime;
-    const checkEnd = endTime ? endTime.trim() : slot.endTime;
-    const checkRoom = roomNumber !== undefined ? (roomNumber ? String(roomNumber).trim() : 'Room 101') : slot.roomNumber;
+    const checkSem = typeof semester === 'string' && semester.trim() ? semester.trim() : slot.semester;
+    const checkStart = typeof startTime === 'string' && startTime.trim() ? startTime.trim() : slot.startTime;
+    const checkEnd = typeof endTime === 'string' && endTime.trim() ? endTime.trim() : slot.endTime;
+    const checkRoom =
+      roomNumber !== undefined
+        ? typeof roomNumber === 'string' && roomNumber.trim()
+          ? roomNumber.trim()
+          : 'Room 101'
+        : slot.roomNumber;
 
     if (!isValidTimeFormat(checkStart) || !isValidTimeFormat(checkEnd)) {
       return res.status(400).json({
@@ -218,8 +242,11 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    // Check for semester conflict and room conflict in parallel excluding current slot
-    const [semesterSlots, roomSlots] = await Promise.all([
+    const cleanSubject = typeof subject === 'string' ? subject.trim() : null;
+    const subjectChanged = Boolean(cleanSubject && cleanSubject !== slot.subject);
+
+    // Check for semester conflict, room conflict, and subject existence in parallel excluding current slot
+    const [semesterSlots, roomSlots, subjectValidation] = await Promise.all([
       Timetable.find({
         _id: { $ne: slot._id },
         dayOfWeek: checkDay,
@@ -228,8 +255,18 @@ router.put('/:id', requireAdmin, async (req, res) => {
       Timetable.find({
         _id: { $ne: slot._id },
         dayOfWeek: checkDay,
-        roomNumber: checkRoom,
+        roomNumber: new RegExp(`^${escapeRegex(checkRoom)}$`, 'i'),
       }).lean(),
+      subjectChanged
+        ? Promise.all([
+            Subject.findOne().select('_id').lean(),
+            Subject.findOne({
+              name: new RegExp(`^${escapeRegex(cleanSubject)}$`, 'i'),
+            })
+              .select('_id')
+              .lean(),
+          ])
+        : Promise.resolve(null),
     ]);
 
     for (const s of semesterSlots) {
@@ -254,30 +291,22 @@ router.put('/:id', requireAdmin, async (req, res) => {
       }
     }
 
-    if (dayOfWeek) {
-      slot.dayOfWeek = dayOfWeek;
+    if (subjectValidation) {
+      const [anySubjectInDb, matchingSubjectDoc] = subjectValidation;
+      if (anySubjectInDb && !matchingSubjectDoc) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot schedule class: "${cleanSubject}" is not registered in Subject & Course Management. Please add this subject first in Subject Management.`,
+        });
+      }
     }
 
-    if (startTime) slot.startTime = startTime.trim();
-    if (endTime) slot.endTime = endTime.trim();
-    if (subject) {
-      const cleanSubject = subject.trim();
-      const totalSubjectsInDb = await Subject.countDocuments();
-      if (totalSubjectsInDb > 0) {
-        const subjectDoc = await Subject.findOne({
-          name: new RegExp(`^${escapeRegex(cleanSubject)}$`, 'i'),
-        });
-        if (!subjectDoc) {
-          return res.status(400).json({
-            success: false,
-            message: `Cannot schedule class: "${cleanSubject}" is not registered in Subject & Course Management. Please add this subject first in Subject Management.`,
-          });
-        }
-      }
-      slot.subject = cleanSubject;
-    }
-    if (semester) slot.semester = semester.trim();
-    if (roomNumber !== undefined) slot.roomNumber = roomNumber ? String(roomNumber).trim() : 'Room 101';
+    slot.dayOfWeek = checkDay;
+    slot.startTime = checkStart;
+    slot.endTime = checkEnd;
+    if (cleanSubject) slot.subject = cleanSubject;
+    slot.semester = checkSem;
+    slot.roomNumber = checkRoom;
 
     await slot.save();
 
@@ -310,15 +339,13 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       });
     }
 
-    const slot = await Timetable.findById(req.params.id);
+    const slot = await Timetable.findByIdAndDelete(req.params.id);
     if (!slot) {
       return res.status(404).json({
         success: false,
         message: 'Timetable slot not found',
       });
     }
-
-    await Timetable.findByIdAndDelete(req.params.id);
 
     return res.status(200).json({
       success: true,
